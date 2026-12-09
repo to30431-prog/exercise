@@ -1,0 +1,6 @@
+{
+  "name": "雨晨魔法教室 - 沉浸式 AI 家教",
+  "description": "專為 7 歲小女孩設計的對話式魔法家教，由 Gemini AI 驅動的多元學科練習。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
