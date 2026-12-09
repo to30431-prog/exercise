@@ -10,7 +10,7 @@ const PORT = 3000;
 app.use(express.json({ limit: '10mb' }));
 
 // Helper to retry API requests if standard rate limits apply
-const withRetry = async <T>(fn: () => Promise<T>, retries = 3, delay = 3000): Promise<T> => {
+const withRetry = async <T>(fn: () => Promise<T>, retries = 2, delay = 1500): Promise<T> => {
   try {
     return await fn();
   } catch (error: any) {
@@ -56,27 +56,33 @@ app.post("/api/generate-problems", async (req, res) => {
     }
   });
 
-  const subjectPrompts = {
-    math: "數數（例：🍎🍎+🍎=?）或比大小",
-    chinese: "文字描述（例：像 🏔️ 的字是什麼？）",
-    english: "單字視覺（例：What is this 🐶?）",
-    logic: "序列規律（例：🍎🍊🍎... 下一個是什麼？）",
-    mixed: "隨機混合上述所有類型（數學、國語、英文、邏輯），每一題都必須是不同的學科類型，讓練習充滿驚喜感"
+  const subjectPrompts: Record<string, string> = {
+    math: "台灣 108 課綱國小二年級數學：九九乘法表應用與逆向填空、三位數加減法（含進位與退位）、看時鐘讀出幾點幾分、長度單位（公分與公尺換算與比較）、基礎分數概念（平分成幾份）",
+    chinese: "台灣 108 課綱國小二年級國語：多音字辨析（如行、長、樂、重）、部首與形近字辨識、照樣造句與詞語搭配、標點符號（逗號、句號、問號、驚嘆號、頓號）、短文閱讀理解",
+    english: "台灣 108 課綱國小二年級英文：自然發音（Phonics）字首與短母音辨識、日常動作與學校生活單字、基礎問答句型（What is it? / How many...? / Where is...?）",
+    logic: "台灣 108 課綱國小二年級邏輯推理：數字序列找規律、圖形對稱與旋轉推理、時間先後順序與生活常識",
+    mixed: "隨機混合台灣 108 課綱國小二年級四大領域（國語、數學、英文、邏輯），每一題都必須標註對應的真實科目（chinese / math / english / logic）與單元標籤"
   };
 
-  const subjectStr = config.subject === 'mixed' ? '綜合魔法' : config.subject;
-  const prompt = `你是魔法老師露娜。為7歲女孩雨晨生成 ${config.count} 題「${subjectStr}」練習題。
-  內容要求：${subjectPrompts[config.subject as keyof typeof subjectPrompts]}。
-  
-  重要規則：
-  1. 題型可以是 "handwriting" (手寫，答案通常是數字或單字) 或 "choice" (選擇題)。
-  2. 如果是 "choice"，必須提供 4 個選項在 options 欄位中。
-  3. 大量使用 Emoji，輸出 JSON 陣列，語言繁體中文。`;
+  const count = config.count || 5;
+  const prompt = `你是台灣國小二年級的魔法家教老師露娜。請為國小二年級（7~8歲）的雨晨生成 ${count} 題全新的「台灣 108 課綱小學二年級（上/下學期）」程度選擇題。
+出題範圍要求：${subjectPrompts[config.subject] || subjectPrompts.mixed}。
+
+請嚴格遵守以下規則：
+1. 每題必須包含：
+   - id: 唯一字串編號（如 "ai_math_001"）
+   - subject: 必須是 "chinese", "math", "english", "logic" 其中之一
+   - topic: 具體單元小標籤（如 "九九乘法應用"、"多音字辨析"、"Phonics 自然發音"、"數字序列找規律"）
+   - question: 題幹（多用可愛 Emoji，絕對不可在題幹中提前暴雷或暗示正確答案）
+   - options: 剛好 4 個選項的字串陣列（其中 1 個正確，3 個為合理誘答選項，順序請隨機打亂）
+   - answer: 正確答案的字串（必須與 options 中的正確選項完全一致）
+   - explanation: 給小二生看得懂的溫柔解析（30~50字，親切講解為什麼選這個答案）
+2. 全程使用台灣繁體中文與台灣國小課綱用語（例如：公尺、公分、平分）。`;
 
   try {
     const data = await withRetry(async () => {
       const response = await ai.models.generateContent({
-        model: "gemini-3.5-flash",
+        model: "gemini-4-hydrogen",
         contents: prompt,
         config: {
           responseMimeType: "application/json",
@@ -85,21 +91,35 @@ app.post("/api/generate-problems", async (req, res) => {
             items: {
               type: Type.OBJECT,
               properties: {
-                id: { type: Type.NUMBER },
+                id: { type: Type.STRING },
+                subject: { type: Type.STRING, enum: ["chinese", "math", "english", "logic"] },
+                topic: { type: Type.STRING },
                 question: { type: Type.STRING },
-                answer: { type: Type.STRING },
                 options: { type: Type.ARRAY, items: { type: Type.STRING } },
-                type: { type: Type.STRING, enum: ["handwriting", "choice"] }
+                answer: { type: Type.STRING },
+                explanation: { type: Type.STRING }
               },
-              required: ['id', 'question', 'answer', 'type'],
+              required: ['id', 'subject', 'topic', 'question', 'options', 'answer', 'explanation'],
             },
           },
         },
       });
       return extractJson(response.text || "[]");
     });
-    
-    const formatted = data.map((p: any) => ({ ...p, subject: config.subject, status: 'pending' }));
+
+    const formatted = data.map((p: any, idx: number) => ({
+      id: p.id || `ai_${Date.now()}_${idx}`,
+      subject: p.subject || (config.subject === 'mixed' ? 'math' : config.subject),
+      topic: p.topic || 'AI 魔法特訓',
+      question: p.question,
+      options: Array.isArray(p.options) && p.options.length >= 4 ? p.options.slice(0, 4) : [p.answer, '選項 B', '選項 C', '選項 D'],
+      answer: p.answer,
+      explanation: p.explanation || '妳真棒！繼續保持魔法好奇心喔 ✨',
+      type: 'choice',
+      status: 'pending',
+      isAiGenerated: true
+    }));
+
     res.json({ problems: formatted });
   } catch (error: any) {
     console.error("Generate problems error:", error);
@@ -136,7 +156,7 @@ app.post("/api/check-batch-answers", async (req, res) => {
   try {
     const result = await withRetry(async () => {
       const response = await ai.models.generateContent({
-        model: "gemini-3.5-flash",
+        model: "gemini-4-hydrogen",
         contents: { parts },
         config: {
           responseMimeType: "application/json",
@@ -183,7 +203,7 @@ app.post("/api/check-single-answer", async (req, res) => {
   try {
     const isCorrect = await withRetry(async () => {
       const response = await ai.models.generateContent({
-        model: "gemini-3.5-flash",
+        model: "gemini-4-hydrogen",
         contents: {
           parts: [
             { inlineData: { mimeType: "image/png", data: imageData } },
@@ -206,8 +226,9 @@ app.post("/api/text-to-speech", async (req, res) => {
     return res.status(400).json({ error: "Missing text" });
   }
 
-  const ai = new GoogleGenAI({
+  const ttsAi = new GoogleGenAI({
     apiKey: process.env.GEMINI_API_KEY,
+    apiVersion: "v1beta",
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',
@@ -217,9 +238,9 @@ app.post("/api/text-to-speech", async (req, res) => {
 
   try {
     const base64Audio = await withRetry(async () => {
-      const response = await ai.models.generateContent({
-        model: "gemini-3.1-flash-tts-preview",
-        contents: [{ parts: [{ text: `用親切大姐姐的語氣朗讀：${text}` }] }],
+      const response = await ttsAi.models.generateContent({
+        model: "gemini-3.8-flash-lite-tts",
+        contents: [{ parts: [{ text: `用親切溫柔大姐姐的語氣朗讀：${text}` }] }],
         config: {
           responseModalities: [Modality.AUDIO],
           speechConfig: {
