@@ -12,9 +12,9 @@ import {
   summonAiProblems,
   checkBatchAnswers,
   checkSingleAnswer,
-  textToSpeech,
   getSubjectProgress,
 } from '../services/geminiService';
+import { speakText, stopSpeech } from '../src/services/speechService';
 import { SUBJECT_NAMES } from '../src/data/grade2Questions';
 import DrawingBoard, { DrawingBoardHandle } from './DrawingBoard';
 import Mascot from './Mascot';
@@ -260,6 +260,7 @@ export interface ClassroomQuizEngineProps {
   }) => void;
   onOpenJewelryBox: () => void;
   onOpenCharacterModal: () => void;
+  onTriggerParentGate?: () => void;
   onShowBanner: (msg: string) => void;
 }
 
@@ -273,6 +274,7 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
   onCorrectMistake,
   onOpenJewelryBox,
   onOpenCharacterModal,
+  onTriggerParentGate,
   onShowBanner,
 }) => {
   const [screen, setScreen] = useState<AppScreen>('Home');
@@ -293,8 +295,63 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
   });
 
   const drawingBoardRef = useRef<DrawingBoardHandle>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const parentTapCountRef = useRef(0);
+  const parentTapResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const parentLongPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const parentLongPressTriggeredRef = useRef(false);
   const ROUND_TOTAL = 5;
+
+  useEffect(() => {
+    return () => {
+      if (parentTapResetTimerRef.current) clearTimeout(parentTapResetTimerRef.current);
+      if (parentLongPressTimerRef.current) clearTimeout(parentLongPressTimerRef.current);
+      stopSpeech();
+    };
+  }, []);
+
+  const clearParentLongPress = () => {
+    if (parentLongPressTimerRef.current) {
+      clearTimeout(parentLongPressTimerRef.current);
+      parentLongPressTimerRef.current = null;
+    }
+  };
+
+  const handleParentHeaderPointerDown = () => {
+    if (!onTriggerParentGate) return;
+    parentLongPressTriggeredRef.current = false;
+    clearParentLongPress();
+    parentLongPressTimerRef.current = setTimeout(() => {
+      parentLongPressTriggeredRef.current = true;
+      parentTapCountRef.current = 0;
+      if (parentTapResetTimerRef.current) {
+        clearTimeout(parentTapResetTimerRef.current);
+        parentTapResetTimerRef.current = null;
+      }
+      onTriggerParentGate();
+    }, 2000);
+  };
+
+  const handleParentHeaderClick = () => {
+    if (!onTriggerParentGate) return;
+    if (parentLongPressTriggeredRef.current) {
+      parentLongPressTriggeredRef.current = false;
+      return;
+    }
+    parentTapCountRef.current += 1;
+    if (parentTapResetTimerRef.current) {
+      clearTimeout(parentTapResetTimerRef.current);
+    }
+    if (parentTapCountRef.current >= 5) {
+      parentTapCountRef.current = 0;
+      parentTapResetTimerRef.current = null;
+      onTriggerParentGate();
+      return;
+    }
+    parentTapResetTimerRef.current = setTimeout(() => {
+      parentTapCountRef.current = 0;
+      parentTapResetTimerRef.current = null;
+    }, 2500);
+  };
 
   const refreshProgress = (subj: Subject = selectedSubject) => {
     setProgressStats(getSubjectProgress(subj));
@@ -350,40 +407,18 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
 
   const speak = async (text: string) => {
     if (!text) return;
-    setIsSpeaking(true);
-    try {
-      const audioUrl = await textToSpeech(text);
-      if (audioUrl) {
-        if (audioRef.current) {
-          audioRef.current.pause();
-          audioRef.current.currentTime = 0;
-        }
-
-        const audio = new Audio(audioUrl);
-        audioRef.current = audio;
-
-        audio.onended = () => {
-          setIsSpeaking(false);
-          URL.revokeObjectURL(audioUrl);
-        };
-
-        audio.onerror = () => {
-          setIsSpeaking(false);
-          URL.revokeObjectURL(audioUrl);
-        };
-
-        await audio.play();
-      } else {
-        setIsSpeaking(false);
-      }
-    } catch {
-      setIsSpeaking(false);
-    }
+    await speakText(text, {
+      onStart: () => setIsSpeaking(true),
+      onEnd: () => setIsSpeaking(false),
+    });
   };
 
   useEffect(() => {
     if (feedback && screen === 'Practice') {
       speak(feedback);
+    } else if (screen === 'Home') {
+      stopSpeech();
+      setIsSpeaking(false);
     }
   }, [feedback, screen]);
 
@@ -646,7 +681,15 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center justify-center gap-3 pt-0.5">
+          <div
+            onClick={handleParentHeaderClick}
+            onPointerDown={handleParentHeaderPointerDown}
+            onPointerUp={clearParentLongPress}
+            onPointerLeave={clearParentLongPress}
+            onPointerCancel={clearParentLongPress}
+            onContextMenu={e => e.preventDefault()}
+            className="flex items-center justify-center gap-3 pt-0.5 select-none touch-manipulation"
+          >
             <Mascot emotion={mascotEmotion} className="w-14 h-14 sm:w-16 sm:h-16 shrink-0" />
             <div className="text-left">
               <h1 className="toy-title-3d text-3xl sm:text-4xl font-black tracking-wide leading-tight">
@@ -871,13 +914,24 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
                   <p className="text-base sm:text-lg font-black text-slate-800 leading-snug break-words">
                     {p.question}
                   </p>
-                  <p
-                    className={`text-sm font-bold leading-relaxed break-words ${
-                      p.status === 'correct' ? 'text-emerald-700' : 'text-rose-600'
-                    }`}
-                  >
-                    {p.aiFeedback || p.explanation}
-                  </p>
+                  <div className="flex items-start gap-2">
+                    <p
+                      className={`text-sm font-bold leading-relaxed break-words flex-1 ${
+                        p.status === 'correct' ? 'text-emerald-700' : 'text-rose-600'
+                      }`}
+                    >
+                      {p.aiFeedback || p.explanation}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => speak(p.aiFeedback || p.explanation || p.question)}
+                      className="p-1.5 rounded-full bg-purple-50 hover:bg-purple-100 text-purple-600 transition-colors cursor-pointer shrink-0"
+                      title="朗讀溫柔解析"
+                      aria-label="朗讀溫柔解析"
+                    >
+                      <Volume2 size={16} />
+                    </button>
+                  </div>
                 </div>
                 {p.status === 'correct' ? (
                   <div className="flex items-center gap-1.5 text-emerald-600 font-black text-sm shrink-0 self-end sm:self-center">
@@ -951,12 +1005,12 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
                 <button
                   type="button"
                   onClick={() => speak(problems[correctionMode].question)}
-                  disabled={isSpeaking}
                   className={`p-3 rounded-full transition-all flex-shrink-0 cursor-pointer ${
                     isSpeaking
-                      ? 'bg-purple-200 text-purple-500 animate-pulse'
+                      ? 'bg-purple-200 text-purple-600 animate-pulse'
                       : 'bg-white text-purple-600 shadow-sm hover:scale-110'
                   }`}
+                  title="朗讀題目"
                 >
                   <Volume2 size={24} />
                 </button>
@@ -1069,10 +1123,9 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
             <button
               type="button"
               onClick={() => speak(feedback)}
-              disabled={isSpeaking}
               className={`p-3 rounded-2xl border-2 transition-all flex-shrink-0 cursor-pointer ${
                 isSpeaking
-                  ? 'bg-pink-100 border-pink-300 text-pink-500 animate-pulse'
+                  ? 'bg-pink-100 border-pink-300 text-pink-600 animate-pulse'
                   : 'bg-pink-50 border-pink-200 text-pink-600 hover:scale-105'
               }`}
               title="朗讀題目"

@@ -289,10 +289,39 @@ app.post("/api/check-single-answer", async (req, res) => {
   }
 });
 
+// 簡易伺服器端 TTS 文字快取，避免相同文字重複消耗 AI 語音配額
+const serverTtsCache = new Map<string, string>();
+const SERVER_TTS_CACHE_LIMIT = 40;
+
+const sanitizeServerTtsText = (raw: string): string => {
+  return raw
+    .replace(
+      /^\s*(?:請)?(?:用)?親切溫柔大[姊姐]{2}(?:的)?(?:語氣)?(?:來)?(?:朗讀|唸出|說)?[：:\s]*/u,
+      ''
+    )
+    .replace(/[\u{1F000}-\u{1FAFF}]/gu, ' ')
+    .replace(/[\u{2600}-\u{27BF}]/gu, ' ')
+    .replace(/[\u{FE00}-\u{FE0F}\u{200D}\u{20E3}]/gu, '')
+    .replace(/\p{Extended_Pictographic}/gu, ' ')
+    .replace(/[★☆●○◆◇■□▲△▼▽♪♫♬•·・※→←↑↓【】〔〕《》〈〉「」『』~～#|^`*_\\]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+};
+
 app.post("/api/text-to-speech", async (req, res) => {
   const { text } = req.body;
-  if (!text) {
+  if (!text || typeof text !== 'string') {
     return res.status(400).json({ error: "Missing text" });
+  }
+
+  const cleanedText = sanitizeServerTtsText(text).slice(0, 300);
+  if (!cleanedText) {
+    return res.status(400).json({ error: "Empty text after sanitization" });
+  }
+
+  const cachedAudio = serverTtsCache.get(cleanedText);
+  if (cachedAudio) {
+    return res.json({ base64Audio: cachedAudio, cached: true });
   }
 
   const ttsAi = new GoogleGenAI({
@@ -306,30 +335,36 @@ app.post("/api/text-to-speech", async (req, res) => {
   });
 
   try {
-    const base64Audio = await withRetry(async () => {
-      const response = await ttsAi.models.generateContent({
-        model: "gemini-3.8-flash-lite-tts",
-        contents: [{ parts: [{ text: `用親切溫柔大姐姐的語氣朗讀：${text}` }] }],
-        config: {
-          responseModalities: [Modality.AUDIO],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: 'Kore' },
-            },
+    // 語音不重試 429，超額時快速回傳讓前端立刻降級至瀏覽器內建語音
+    const response = await ttsAi.models.generateContent({
+      model: "gemini-3.8-flash-lite-tts",
+      contents: [{ parts: [{ text: cleanedText }] }],
+      config: {
+        responseModalities: [Modality.AUDIO],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: 'Kore' },
           },
         },
-      });
-      return response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      },
     });
+    const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
 
     if (base64Audio) {
+      serverTtsCache.set(cleanedText, base64Audio);
+      if (serverTtsCache.size > SERVER_TTS_CACHE_LIMIT) {
+        const oldestKey = serverTtsCache.keys().next().value;
+        if (oldestKey) serverTtsCache.delete(oldestKey);
+      }
       res.json({ base64Audio });
     } else {
       res.status(500).json({ error: "No audio generated" });
     }
   } catch (error: any) {
-    console.error("Text to speech error:", error);
-    res.status(500).json({ error: error.message || "Failed to generate speech" });
+    const errorStr = JSON.stringify(error || '').toLowerCase();
+    const isQuota = errorStr.includes('429') || errorStr.includes('quota') || errorStr.includes('exhausted');
+    console.warn("Text to speech unavailable, client should fallback to browser speech:", error?.message || error);
+    res.status(isQuota ? 429 : 500).json({ error: isQuota ? "TTS quota exceeded" : (error?.message || "Failed to generate speech") });
   }
 });
 

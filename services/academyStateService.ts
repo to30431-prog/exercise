@@ -21,6 +21,28 @@ import {
 } from './geminiService';
 
 export const MAGIC_ACADEMY_STATE_KEY = 'magicAcademyState';
+export const PARENT_PIN_KEY = 'yuchen_parent_pin';
+export const DEFAULT_PARENT_PIN = '0403';
+
+export const getParentPin = (): string => {
+  try {
+    const saved = localStorage.getItem(PARENT_PIN_KEY);
+    return saved && saved.trim().length >= 4 ? saved.trim() : DEFAULT_PARENT_PIN;
+  } catch {
+    return DEFAULT_PARENT_PIN;
+  }
+};
+
+export const setParentPin = (newPin: string): string => {
+  const cleaned = newPin.trim();
+  const finalPin = cleaned.length >= 4 ? cleaned : DEFAULT_PARENT_PIN;
+  try {
+    localStorage.setItem(PARENT_PIN_KEY, finalPin);
+  } catch (e) {
+    console.error('Failed to save parent PIN:', e);
+  }
+  return finalPin;
+};
 
 export const DEFAULT_PLAYER_PROFILE: PlayerProfile = {
   name: '雨晨',

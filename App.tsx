@@ -16,12 +16,16 @@ import {
   resolveWrongQuestion,
   addCompanionExp,
   appendGachaHistory,
+  getParentPin,
 } from './services/academyStateService';
 import { getAnsweredIds } from './services/geminiService';
 import {
   fetchCloudCards,
   getCachedCloudCards,
   mergeCloudAndLocalCards,
+  compressImageToWebP,
+  uploadCardToCloud,
+  formatTaipeiTime,
 } from './src/services/cloudCardService';
 import ClassroomQuizEngine from './components/ClassroomQuizEngine';
 import JewelryBoxTab from './components/JewelryBoxTab';
@@ -36,6 +40,9 @@ import {
   Compass,
   Search,
   Palette,
+  Lock,
+  X,
+  Delete,
   ShieldCheck,
 } from 'lucide-react';
 
@@ -86,8 +93,19 @@ const MagicBackground: React.FC = () => (
 
 const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<BottomTab>('challenge');
+  const [lastKidTab, setLastKidTab] = useState<Exclude<BottomTab, 'parent'>>('challenge');
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
   const [isCharacterModalOpen, setIsCharacterModalOpen] = useState(false);
+  const [appraiserDraftArtwork, setAppraiserDraftArtwork] = useState<SavedArtwork | null>(null);
+
+  // 家長後台隱藏入口與密碼鎖狀態
+  const [isParentPinModalOpen, setIsParentPinModalOpen] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState<string | null>(null);
+  const cornerTapCountRef = useRef(0);
+  const cornerTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cornerLongPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cornerLongPressTriggeredRef = useRef(false);
 
   // 雲端卡池同步狀態（6 小時快取 + 台北時間顯示）
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
@@ -172,6 +190,100 @@ const App: React.FC = () => {
     }
   }, [activeTab, syncCloudCardPool]);
 
+  // 清理角落隱藏入口計時器
+  useEffect(() => {
+    return () => {
+      if (cornerTapTimerRef.current) clearTimeout(cornerTapTimerRef.current);
+      if (cornerLongPressTimerRef.current) clearTimeout(cornerLongPressTimerRef.current);
+    };
+  }, []);
+
+  const openParentPinModal = useCallback(() => {
+    if (activeTab === 'parent') return;
+    setPinInput('');
+    setPinError(null);
+    setIsParentPinModalOpen(true);
+  }, [activeTab]);
+
+  const closeParentPinModal = useCallback(() => {
+    setIsParentPinModalOpen(false);
+    setPinInput('');
+    setPinError(null);
+  }, []);
+
+  // 按 ESC 關閉家長密碼鎖彈窗
+  useEffect(() => {
+    if (!isParentPinModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeParentPinModal();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isParentPinModalOpen, closeParentPinModal]);
+
+  const handleVerifyParentPin = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const expectedPin = getParentPin();
+    if (pinInput.trim() === expectedPin) {
+      if (activeTab !== 'parent') {
+        setLastKidTab(activeTab);
+      }
+      setActiveTab('parent');
+      closeParentPinModal();
+      showTemporaryBanner('🔐 驗證成功，已進入家長魔法管理後台！');
+    } else {
+      setPinError('密碼不正確喔！請重新輸入');
+      setPinInput('');
+    }
+  };
+
+  const clearCornerLongPress = () => {
+    if (cornerLongPressTimerRef.current) {
+      clearTimeout(cornerLongPressTimerRef.current);
+      cornerLongPressTimerRef.current = null;
+    }
+  };
+
+  const handleCornerPointerDown = () => {
+    cornerLongPressTriggeredRef.current = false;
+    clearCornerLongPress();
+    cornerLongPressTimerRef.current = setTimeout(() => {
+      cornerLongPressTriggeredRef.current = true;
+      cornerTapCountRef.current = 0;
+      if (cornerTapTimerRef.current) {
+        clearTimeout(cornerTapTimerRef.current);
+        cornerTapTimerRef.current = null;
+      }
+      openParentPinModal();
+    }, 2000);
+  };
+
+  const handleCornerClick = () => {
+    if (cornerLongPressTriggeredRef.current) {
+      cornerLongPressTriggeredRef.current = false;
+      return;
+    }
+    cornerTapCountRef.current += 1;
+    if (cornerTapTimerRef.current) clearTimeout(cornerTapTimerRef.current);
+    if (cornerTapCountRef.current >= 5) {
+      cornerTapCountRef.current = 0;
+      cornerTapTimerRef.current = null;
+      openParentPinModal();
+      return;
+    }
+    cornerTapTimerRef.current = setTimeout(() => {
+      cornerTapCountRef.current = 0;
+      cornerTapTimerRef.current = null;
+    }, 2500);
+  };
+
+  const handleSelectKidTab = (tabId: Exclude<BottomTab, 'parent'>) => {
+    setLastKidTab(tabId);
+    setActiveTab(tabId);
+  };
+
   const handleUpdateEnergy = (newEnergy: number) => {
     commitAcademyState(prev => ({
       ...prev,
@@ -210,6 +322,89 @@ const App: React.FC = () => {
     }));
   };
 
+  // 畫布 / 鑑定師送交家長審核：自動 Canvas 壓縮 WebP(<=600px, 0.8) 並以 approved: false 存入本地與上傳 GAS
+  const handleSubmitCardForParentReview = useCallback(
+    async (payload: {
+      title: string;
+      imageDataUrl: string;
+      description?: string;
+      rarity?: 'SSR' | 'SR' | 'R';
+      emoji?: string;
+      source: 'canvas' | 'appraiser';
+    }): Promise<boolean> => {
+      try {
+        const cleanTitle =
+          payload.title.trim() ||
+          (payload.source === 'canvas' ? '雨晨的魔法畫作卡' : '雨晨的魔法鑑定寶物');
+        const compressedWebP = await compressImageToWebP(payload.imageDataUrl, 600, 0.8);
+        const cardId = `pending_${payload.source}_${Date.now()}`;
+        const rarity = payload.rarity || 'SSR';
+        const emoji = payload.emoji || (payload.source === 'canvas' ? '🎨' : '🔮');
+        const description =
+          payload.description?.trim() ||
+          (payload.source === 'canvas'
+            ? '雨晨在魔法畫布親手創作的專屬紀念卡 ✨'
+            : '通過露娜老師魔法鑑定的專屬閃亮寶物卡 ✨');
+
+        const uploadRes = await uploadCardToCloud({
+          id: cardId,
+          title: cleanTitle,
+          rarity,
+          series: 'custom',
+          emoji,
+          description,
+          approved: false,
+          imageBase64: compressedWebP,
+        });
+
+        const pendingCard: GachaCard =
+          uploadRes.ok && uploadRes.card
+            ? {
+                ...uploadRes.card,
+                approved: false,
+                isCloudSynced: true,
+              }
+            : {
+                id: cardId,
+                title: cleanTitle,
+                series: 'custom',
+                rarity,
+                imageUrl: compressedWebP,
+                emoji,
+                description,
+                approved: false,
+                unlocked: false,
+                unlockedCount: 0,
+                isCloudSynced: false,
+                updatedAt: new Date().toISOString(),
+              };
+
+        commitAcademyState(prev => ({
+          ...prev,
+          gachaCards: [pendingCard, ...prev.gachaCards],
+        }));
+
+        if (uploadRes.ok) {
+          setLastCloudSyncTime(formatTaipeiTime(Date.now()));
+          showTemporaryBanner(
+            `✨ 「${cleanTitle}」已送交家長審核並同步雲端！爸媽通過後就會加入抽獎池 🎁`
+          );
+        } else {
+          showTemporaryBanner(
+            `✨ 「${cleanTitle}」已送交家長審核（離線先存本機）！爸媽通過後就會加入抽獎池 🎁`
+          );
+        }
+
+        return true;
+      } catch (err) {
+        console.error('Submit artwork for parent review failed:', err);
+        showTemporaryBanner('⚠️ 圖片處理發生小插曲，請再試一次喔！');
+        return false;
+      }
+    },
+    [commitAcademyState, showTemporaryBanner]
+  );
+
   const handleUpdateProfile = (profile: PlayerProfile) => {
     commitAcademyState(prev => ({
       ...prev,
@@ -238,7 +433,7 @@ const App: React.FC = () => {
   };
 
   const bottomNavItems: {
-    id: BottomTab;
+    id: Exclude<BottomTab, 'parent'>;
     label: string;
     icon: React.ReactNode;
     badge?: string | number;
@@ -264,17 +459,30 @@ const App: React.FC = () => {
       label: '畫布',
       icon: <Palette size={22} />,
     },
-    {
-      id: 'parent',
-      label: '家長',
-      icon: <ShieldCheck size={22} />,
-      badge: academyState.rewardCards.filter(r => r.pendingRedeem).length || undefined,
-    },
   ];
 
   return (
-    <div className="min-h-dvh w-full overflow-x-hidden overflow-y-auto px-4 pt-3 pb-28 flex flex-col items-center relative">
+    <div
+      className={`min-h-dvh w-full overflow-x-hidden overflow-y-auto px-4 pt-3 ${
+        activeTab === 'parent' ? 'pb-12' : 'pb-28'
+      } flex flex-col items-center relative`}
+    >
       <MagicBackground />
+
+      {/* 畫面左上角低調隱藏的家長入口（任何分頁皆可連點 5 下或長按 2 秒開啟密碼鎖） */}
+      {activeTab !== 'parent' && (
+        <button
+          type="button"
+          aria-label="家長隱藏入口"
+          onClick={handleCornerClick}
+          onPointerDown={handleCornerPointerDown}
+          onPointerUp={clearCornerLongPress}
+          onPointerLeave={clearCornerLongPress}
+          onPointerCancel={clearCornerLongPress}
+          onContextMenu={e => e.preventDefault()}
+          className="fixed top-1.5 left-1.5 z-30 w-10 h-10 rounded-full opacity-0 active:opacity-20 bg-purple-300 select-none touch-manipulation"
+        />
+      )}
 
       {bannerNotice && (
         <div className="fixed top-3 left-1/2 -translate-x-1/2 z-50 bg-gradient-to-r from-amber-400 to-pink-500 text-white px-5 py-2.5 rounded-full font-black text-sm sm:text-base shadow-xl border-3 border-white animate-bounce max-w-[92vw] text-center">
@@ -328,8 +536,9 @@ const App: React.FC = () => {
                 companionPet: addCompanionExp(prev.companionPet, earnedPetExp),
               }));
             }}
-            onOpenJewelryBox={() => setActiveTab('jewelry')}
+            onOpenJewelryBox={() => handleSelectKidTab('jewelry')}
             onOpenCharacterModal={() => setIsCharacterModalOpen(true)}
+            onTriggerParentGate={openParentPinModal}
             onShowBanner={showTemporaryBanner}
           />
         )}
@@ -346,6 +555,8 @@ const App: React.FC = () => {
               }));
             }}
             savedArtworks={academyState.savedArtworks}
+            initialArtwork={appraiserDraftArtwork}
+            onSubmitForParentReview={handleSubmitCardForParentReview}
             onShowBanner={showTemporaryBanner}
           />
         )}
@@ -354,7 +565,11 @@ const App: React.FC = () => {
           <MagicCanvasTab
             savedArtworks={academyState.savedArtworks}
             onSaveArtworks={handleUpdateArtworks}
-            onSendToAppraiser={() => setActiveTab('appraiser')}
+            onSendToAppraiser={art => {
+              if (art) setAppraiserDraftArtwork(art);
+              handleSelectKidTab('appraiser');
+            }}
+            onSubmitForParentReview={handleSubmitCardForParentReview}
             onShowBanner={showTemporaryBanner}
           />
         )}
@@ -380,6 +595,7 @@ const App: React.FC = () => {
             lastCloudSyncTime={lastCloudSyncTime}
             onSyncCloudPool={() => syncCloudCardPool(true, false)}
             onCloudSyncTimestampUpdate={setLastCloudSyncTime}
+            onExitParentMode={() => setActiveTab(lastKidTab)}
           />
         )}
       </main>
@@ -396,39 +612,166 @@ const App: React.FC = () => {
         onSpendCoins={handleSpendCoins}
       />
 
-      {/* 固定在畫面最底部的 5 個分頁導覽列（首飾盒、綜合挑戰、鑑定師、畫布、家長） */}
-      <nav
-        aria-label="主功能導覽列"
-        className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t-3 border-pink-200 shadow-[0_-6px_20px_rgba(190,24,93,0.12)] px-2 py-1.5"
-      >
-        <div className="max-w-3xl mx-auto grid grid-cols-5 gap-1.5 sm:gap-2.5">
-          {bottomNavItems.map(item => {
-            const isActive = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`relative py-2 px-1 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer select-none ${
-                  isActive
-                    ? 'bg-gradient-to-b from-pink-500 to-purple-600 text-white shadow-[0_4px_0_#9d174d] -translate-y-1 font-black'
-                    : 'bg-slate-50/80 hover:bg-pink-50 text-slate-600 font-bold border border-slate-200/80'
-                }`}
+      {/* 家長後台驗證密碼彈窗 */}
+      {isParentPinModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={closeParentPinModal}
+        >
+          <div
+            className="w-full max-w-sm toy-card-3d rounded-[2rem] p-5 sm:p-6 bg-white relative space-y-4"
+            onClick={e => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={closeParentPinModal}
+              aria-label="關閉密碼驗證框"
+              className="absolute top-4 right-4 w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <X size={18} />
+            </button>
+
+            <div className="flex flex-col items-center text-center space-y-2 pt-1">
+              <div
+                className="toy-icon-base w-14 h-14 flex items-center justify-center bg-gradient-to-b from-emerald-400 to-teal-600"
+                style={{ '--toy-shadow': '#0f766e' } as React.CSSProperties}
               >
-                {item.badge !== undefined && (
-                  <span className="absolute -top-1.5 right-1 px-1.5 py-0.2 rounded-full text-[10px] font-black bg-amber-400 text-amber-950 border border-white shadow-xs">
-                    {item.badge}
-                  </span>
-                )}
-                <div className="shrink-0">{item.icon}</div>
-                <span className="text-xs sm:text-sm tracking-tight whitespace-nowrap">
-                  {item.label}
-                </span>
-              </button>
-            );
-          })}
+                <Lock className="text-white" size={26} />
+              </div>
+              <h3 className="text-xl font-black text-slate-800 flex items-center gap-1.5">
+                <ShieldCheck size={20} className="text-teal-600" />
+                <span>家長後台驗證</span>
+              </h3>
+              <p className="text-xs font-bold text-slate-500">
+                請輸入家長密碼以進入管理後台（預設密碼 0403）
+              </p>
+            </div>
+
+            <form onSubmit={handleVerifyParentPin} className="space-y-3.5">
+              <input
+                type="password"
+                inputMode="numeric"
+                autoFocus
+                maxLength={12}
+                value={pinInput}
+                onChange={e => {
+                  setPinInput(e.target.value);
+                  if (pinError) setPinError(null);
+                }}
+                placeholder="請輸入家長密碼"
+                className="w-full px-4 py-3 rounded-2xl border-3 border-teal-200 focus:border-teal-500 focus:outline-none text-center text-2xl font-black tracking-[0.4em] text-slate-800 bg-teal-50/40"
+              />
+
+              {pinError && (
+                <p className="text-center text-xs font-black text-rose-600 bg-rose-50 border border-rose-200 rounded-xl py-1.5 px-3">
+                  ⚠️ {pinError}
+                </p>
+              )}
+
+              {/* 適合平板與手機點擊的數字鍵盤 */}
+              <div className="grid grid-cols-3 gap-2">
+                {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map(num => (
+                  <button
+                    key={num}
+                    type="button"
+                    onClick={() => {
+                      if (pinInput.length < 12) {
+                        setPinInput(prev => prev + num);
+                        if (pinError) setPinError(null);
+                      }
+                    }}
+                    className="py-2.5 rounded-2xl bg-slate-100 hover:bg-teal-50 active:translate-y-0.5 text-slate-800 font-black text-lg border-2 border-slate-200 shadow-[0_3px_0_#cbd5e1] cursor-pointer transition-all"
+                  >
+                    {num}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPinInput('');
+                    setPinError(null);
+                  }}
+                  className="py-2.5 rounded-2xl bg-rose-50 hover:bg-rose-100 active:translate-y-0.5 text-rose-700 font-black text-sm border-2 border-rose-200 shadow-[0_3px_0_#fecdd3] cursor-pointer transition-all"
+                >
+                  清除
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (pinInput.length < 12) {
+                      setPinInput(prev => prev + '0');
+                      if (pinError) setPinError(null);
+                    }
+                  }}
+                  className="py-2.5 rounded-2xl bg-slate-100 hover:bg-teal-50 active:translate-y-0.5 text-slate-800 font-black text-lg border-2 border-slate-200 shadow-[0_3px_0_#cbd5e1] cursor-pointer transition-all"
+                >
+                  0
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPinInput(prev => prev.slice(0, -1))}
+                  aria-label="退格刪除"
+                  className="py-2.5 rounded-2xl bg-amber-50 hover:bg-amber-100 active:translate-y-0.5 text-amber-800 font-black text-sm border-2 border-amber-200 shadow-[0_3px_0_#fde68a] flex items-center justify-center cursor-pointer transition-all"
+                >
+                  <Delete size={18} />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={closeParentPinModal}
+                  className="py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-sm cursor-pointer transition-colors"
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  className="toy-btn-primary text-white py-3 rounded-2xl font-black text-sm cursor-pointer"
+                >
+                  確認進入
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
-      </nav>
+      )}
+
+      {/* 固定在畫面最底部的 4 個小朋友分頁導覽列（首飾盒、綜合挑戰、鑑定師、畫布） */}
+      {activeTab !== 'parent' && (
+        <nav
+          aria-label="主功能導覽列"
+          className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t-3 border-pink-200 shadow-[0_-6px_20px_rgba(190,24,93,0.12)] px-2 py-1.5"
+        >
+          <div className="max-w-3xl mx-auto grid grid-cols-4 gap-2 sm:gap-3">
+            {bottomNavItems.map(item => {
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleSelectKidTab(item.id)}
+                  className={`relative py-2 px-1 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer select-none ${
+                    isActive
+                      ? 'bg-gradient-to-b from-pink-500 to-purple-600 text-white shadow-[0_4px_0_#9d174d] -translate-y-1 font-black'
+                      : 'bg-slate-50/80 hover:bg-pink-50 text-slate-600 font-bold border border-slate-200/80'
+                  }`}
+                >
+                  {item.badge !== undefined && (
+                    <span className="absolute -top-1.5 right-1.5 px-1.5 py-0.2 rounded-full text-[10px] font-black bg-amber-400 text-amber-950 border border-white shadow-xs">
+                      {item.badge}
+                    </span>
+                  )}
+                  <div className="shrink-0">{item.icon}</div>
+                  <span className="text-xs sm:text-sm tracking-tight whitespace-nowrap">
+                    {item.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
     </div>
   );
 };

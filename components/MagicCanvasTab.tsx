@@ -1,11 +1,19 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { SavedArtwork } from '../types';
-import { Palette, Trash2, Save, Sparkles, Eraser, Search } from 'lucide-react';
+import { Palette, Trash2, Save, Sparkles, Eraser, Search, Send, CheckCircle2, Loader2 } from 'lucide-react';
 
 interface MagicCanvasTabProps {
   savedArtworks: SavedArtwork[];
   onSaveArtworks: (artworks: SavedArtwork[]) => void;
-  onSendToAppraiser: () => void;
+  onSendToAppraiser: (artwork?: SavedArtwork) => void;
+  onSubmitForParentReview: (payload: {
+    title: string;
+    imageDataUrl: string;
+    description?: string;
+    rarity?: 'SSR' | 'SR' | 'R';
+    emoji?: string;
+    source: 'canvas' | 'appraiser';
+  }) => Promise<boolean>;
   onShowBanner: (msg: string) => void;
 }
 
@@ -26,6 +34,7 @@ const MagicCanvasTab: React.FC<MagicCanvasTabProps> = ({
   savedArtworks,
   onSaveArtworks,
   onSendToAppraiser,
+  onSubmitForParentReview,
   onShowBanner,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -35,6 +44,9 @@ const MagicCanvasTab: React.FC<MagicCanvasTabProps> = ({
   const [isEraser, setIsEraser] = useState(false);
   const [activeStamp, setActiveStamp] = useState<string | null>(null);
   const [artTitle, setArtTitle] = useState('');
+  const [lastSavedArt, setLastSavedArt] = useState<SavedArtwork | null>(null);
+  const [submittingArtId, setSubmittingArtId] = useState<string | null>(null);
+  const [submittedArtIds, setSubmittedArtIds] = useState<Record<string, boolean>>({});
 
   const initCanvas = () => {
     const canvas = canvasRef.current;
@@ -120,15 +132,39 @@ const MagicCanvasTab: React.FC<MagicCanvasTabProps> = ({
     };
     const updated = [newArt, ...savedArtworks];
     onSaveArtworks(updated);
+    setLastSavedArt(newArt);
     setArtTitle('');
-    onShowBanner(`🎨 已儲存畫作「${newArt.title}」！`);
+    onShowBanner(`🎨 已儲存畫作「${newArt.title}」！可以送去鑑定或送交家長審核變成抽獎卡喔 ✨`);
     if (goAppraise) {
-      onSendToAppraiser();
+      onSendToAppraiser(newArt);
+    }
+  };
+
+  const handleSubmitArtworkToParent = async (art: SavedArtwork) => {
+    if (submittingArtId || submittedArtIds[art.id]) return;
+    setSubmittingArtId(art.id);
+    try {
+      const ok = await onSubmitForParentReview({
+        title: art.title,
+        imageDataUrl: art.dataUrl,
+        description: `雨晨在魔法畫布親手創作的可愛作品（${art.createdAt}）✨`,
+        rarity: 'SSR',
+        emoji: '🎨',
+        source: 'canvas',
+      });
+      if (ok) {
+        setSubmittedArtIds(prev => ({ ...prev, [art.id]: true }));
+      }
+    } finally {
+      setSubmittingArtId(null);
     }
   };
 
   const handleDeleteArtwork = (id: string) => {
     onSaveArtworks(savedArtworks.filter(a => a.id !== id));
+    if (lastSavedArt?.id === id) {
+      setLastSavedArt(null);
+    }
   };
 
   return (
@@ -290,6 +326,55 @@ const MagicCanvasTab: React.FC<MagicCanvasTabProps> = ({
             <Search size={17} /> 儲存並送去鑑定師 ✨
           </button>
         </div>
+        {/* 剛儲存作品後的立即送審行動區 */}
+        {lastSavedArt && (
+          <div className="rounded-2xl bg-gradient-to-r from-purple-50 via-pink-50 to-amber-50 border-2 border-purple-200 p-3.5 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-12 h-12 rounded-xl overflow-hidden border-2 border-white shadow-xs bg-white shrink-0">
+                <img
+                  src={lastSavedArt.dataUrl}
+                  alt={lastSavedArt.title}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+              <div className="min-w-0">
+                <p className="font-black text-sm text-purple-900 truncate">
+                  🎉 已儲存「{lastSavedArt.title}」！
+                </p>
+                <p className="text-xs font-bold text-slate-600">
+                  想把這幅畫變成首飾盒專屬抽獎卡嗎？送給爸媽審核通過就會登場喔！
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleSubmitArtworkToParent(lastSavedArt)}
+              disabled={submittingArtId === lastSavedArt.id || Boolean(submittedArtIds[lastSavedArt.id])}
+              className={`px-4 py-2.5 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-all ${
+                submittedArtIds[lastSavedArt.id]
+                  ? 'bg-emerald-100 text-emerald-700 border-2 border-emerald-300 cursor-default'
+                  : 'toy-btn-primary text-white disabled:opacity-60'
+              }`}
+            >
+              {submittingArtId === lastSavedArt.id ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" />
+                  <span>壓縮並送審中...</span>
+                </>
+              ) : submittedArtIds[lastSavedArt.id] ? (
+                <>
+                  <CheckCircle2 size={16} />
+                  <span>已送交家長審核 ✓</span>
+                </>
+              ) : (
+                <>
+                  <Send size={15} />
+                  <span>✨ 送交家長審核（變成抽獎卡）</span>
+                </>
+              )}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 雨晨的作品畫廊 */}
@@ -300,30 +385,61 @@ const MagicCanvasTab: React.FC<MagicCanvasTabProps> = ({
             雨晨的魔法美術館（共 {savedArtworks.length} 幅作品）
           </h3>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            {savedArtworks.map(art => (
-              <div
-                key={art.id}
-                className="rounded-2xl border-2 border-purple-100 bg-white p-2.5 flex flex-col gap-2 shadow-xs"
-              >
-                <div className="h-28 rounded-xl overflow-hidden bg-amber-50/40 border border-slate-100">
-                  <img src={art.dataUrl} alt={art.title} className="w-full h-full object-contain" />
-                </div>
-                <div className="flex items-center justify-between gap-1 px-1">
-                  <div className="min-w-0">
-                    <p className="font-black text-xs sm:text-sm text-slate-800 truncate">{art.title}</p>
-                    <p className="text-[11px] font-bold text-slate-400">{art.createdAt}</p>
+            {savedArtworks.map(art => {
+              const isSubmitting = submittingArtId === art.id;
+              const isSubmitted = Boolean(submittedArtIds[art.id]);
+              return (
+                <div
+                  key={art.id}
+                  className="rounded-2xl border-2 border-purple-100 bg-white p-2.5 flex flex-col gap-2 shadow-xs"
+                >
+                  <div className="h-28 rounded-xl overflow-hidden bg-amber-50/40 border border-slate-100">
+                    <img src={art.dataUrl} alt={art.title} className="w-full h-full object-contain" />
+                  </div>
+                  <div className="flex items-center justify-between gap-1 px-1">
+                    <div className="min-w-0">
+                      <p className="font-black text-xs sm:text-sm text-slate-800 truncate">{art.title}</p>
+                      <p className="text-[11px] font-bold text-slate-400">{art.createdAt}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteArtwork(art.id)}
+                      className="text-slate-400 hover:text-rose-500 p-1 cursor-pointer"
+                      title="刪除作品"
+                    >
+                      <Trash2 size={15} />
+                    </button>
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleDeleteArtwork(art.id)}
-                    className="text-slate-400 hover:text-rose-500 p-1 cursor-pointer"
-                    title="刪除作品"
+                    onClick={() => handleSubmitArtworkToParent(art)}
+                    disabled={isSubmitting || isSubmitted}
+                    className={`w-full py-1.5 px-2.5 rounded-xl font-black text-[11px] sm:text-xs flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                      isSubmitted
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-default'
+                        : 'bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 disabled:opacity-60'
+                    }`}
                   >
-                    <Trash2 size={15} />
+                    {isSubmitting ? (
+                      <>
+                        <Loader2 size={13} className="animate-spin" />
+                        <span>送審上傳中...</span>
+                      </>
+                    ) : isSubmitted ? (
+                      <>
+                        <CheckCircle2 size={13} />
+                        <span>已送家長審核</span>
+                      </>
+                    ) : (
+                      <>
+                        <Send size={12} />
+                        <span>✨ 送交家長審核</span>
+                      </>
+                    )}
                   </button>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

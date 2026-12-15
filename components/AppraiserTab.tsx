@@ -1,13 +1,35 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { SavedArtwork } from '../types';
-import { appraiseMagicItem, AppraisalReport, textToSpeech } from '../services/geminiService';
+import { appraiseMagicItem, AppraisalReport } from '../services/geminiService';
+import { speakText, stopSpeech } from '../src/services/speechService';
 import Mascot from './Mascot';
-import { Search, Sparkles, Upload, Star, Volume2, Award, Palette, Loader2, Gem } from 'lucide-react';
+import {
+  Search,
+  Sparkles,
+  Upload,
+  Star,
+  Volume2,
+  Award,
+  Palette,
+  Loader2,
+  Gem,
+  Send,
+  CheckCircle2,
+} from 'lucide-react';
 
 interface AppraiserTabProps {
   magicEnergy: number;
   onUpdateEnergy: (newEnergy: number) => void;
   savedArtworks: SavedArtwork[];
+  initialArtwork?: SavedArtwork | null;
+  onSubmitForParentReview: (payload: {
+    title: string;
+    imageDataUrl: string;
+    description?: string;
+    rarity?: 'SSR' | 'SR' | 'R';
+    emoji?: string;
+    source: 'canvas' | 'appraiser';
+  }) => Promise<boolean>;
   onShowBanner: (msg: string) => void;
 }
 
@@ -15,17 +37,30 @@ const AppraiserTab: React.FC<AppraiserTabProps> = ({
   magicEnergy,
   onUpdateEnergy,
   savedArtworks,
+  initialArtwork,
+  onSubmitForParentReview,
   onShowBanner,
 }) => {
   const [selectedImage, setSelectedImage] = useState<string | null>(
-    savedArtworks.length > 0 ? savedArtworks[0].dataUrl : null
+    initialArtwork?.dataUrl || (savedArtworks.length > 0 ? savedArtworks[0].dataUrl : null)
   );
-  const [itemName, setItemName] = useState<string>('');
+  const [itemName, setItemName] = useState<string>(initialArtwork?.title || '');
   const [category, setCategory] = useState<string>('魔法畫作');
   const [loading, setLoading] = useState(false);
   const [report, setReport] = useState<AppraisalReport | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+  const [submittedForReview, setSubmittedForReview] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (initialArtwork) {
+      setSelectedImage(initialArtwork.dataUrl);
+      setItemName(initialArtwork.title);
+      setReport(null);
+      setSubmittedForReview(false);
+    }
+  }, [initialArtwork]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -35,6 +70,7 @@ const AppraiserTab: React.FC<AppraiserTabProps> = ({
       if (typeof reader.result === 'string') {
         setSelectedImage(reader.result);
         setReport(null);
+        setSubmittedForReview(false);
       }
     };
     reader.readAsDataURL(file);
@@ -59,6 +95,7 @@ const AppraiserTab: React.FC<AppraiserTabProps> = ({
     setSelectedImage(canvas.toDataURL('image/png'));
     setItemName(label);
     setReport(null);
+    setSubmittedForReview(false);
   };
 
   const handleStartAppraisal = async () => {
@@ -67,6 +104,7 @@ const AppraiserTab: React.FC<AppraiserTabProps> = ({
       return;
     }
     setLoading(true);
+    setSubmittedForReview(false);
     try {
       const result = await appraiseMagicItem(selectedImage, itemName || '雨晨的魔法寶物', category);
       setReport(result);
@@ -78,21 +116,46 @@ const AppraiserTab: React.FC<AppraiserTabProps> = ({
     }
   };
 
-  const handleSpeakReport = async (text: string) => {
-    setIsSpeaking(true);
+  const handleSendAppraisedItemForReview = async () => {
+    if (!selectedImage || !report || isSubmittingReview || submittedForReview) return;
+    setIsSubmittingReview(true);
     try {
-      const url = await textToSpeech(text);
-      if (url) {
-        const audio = new Audio(url);
-        audio.onended = () => setIsSpeaking(false);
-        audio.onerror = () => setIsSpeaking(false);
-        await audio.play();
-      } else {
-        setIsSpeaking(false);
+      const rarityUpper = report.rarity.toUpperCase();
+      const parsedRarity: 'SSR' | 'SR' | 'R' = rarityUpper.includes('SSR')
+        ? 'SSR'
+        : rarityUpper.includes('SR')
+          ? 'SR'
+          : 'R';
+      const cleanTitle =
+        itemName.trim() || report.itemTitle.replace(/^✨\s*/, '').trim() || '雨晨的魔法鑑定寶物';
+
+      const ok = await onSubmitForParentReview({
+        title: cleanTitle,
+        imageDataUrl: selectedImage,
+        description: `${report.comment}（鑑定評分 ${report.score} 分）`,
+        rarity: parsedRarity,
+        emoji: '🔮',
+        source: 'appraiser',
+      });
+      if (ok) {
+        setSubmittedForReview(true);
       }
-    } catch {
-      setIsSpeaking(false);
+    } finally {
+      setIsSubmittingReview(false);
     }
+  };
+
+  useEffect(() => {
+    return () => {
+      stopSpeech();
+    };
+  }, []);
+
+  const handleSpeakReport = async (text: string) => {
+    await speakText(text, {
+      onStart: () => setIsSpeaking(true),
+      onEnd: () => setIsSpeaking(false),
+    });
   };
 
   return (
@@ -208,6 +271,7 @@ const AppraiserTab: React.FC<AppraiserTabProps> = ({
                           setSelectedImage(art.dataUrl);
                           setItemName(art.title);
                           setReport(null);
+                          setSubmittedForReview(false);
                         }}
                         className="w-14 h-14 rounded-xl border-2 border-pink-300 overflow-hidden shrink-0 bg-white hover:scale-105 transition-transform cursor-pointer"
                       >
@@ -294,12 +358,47 @@ const AppraiserTab: React.FC<AppraiserTabProps> = ({
                   <button
                     type="button"
                     onClick={() => handleSpeakReport(report.comment)}
-                    disabled={isSpeaking}
-                    className="p-2.5 rounded-full bg-white text-purple-600 shadow-xs hover:scale-110 transition-transform cursor-pointer shrink-0"
+                    className={`p-2.5 rounded-full shadow-xs hover:scale-110 transition-transform cursor-pointer shrink-0 ${
+                      isSpeaking
+                        ? 'bg-purple-200 text-purple-700 animate-pulse'
+                        : 'bg-white text-purple-600'
+                    }`}
+                    title="朗讀鑑定評語"
                   >
                     <Volume2 size={20} />
                   </button>
                 </div>
+              </div>
+
+              {/* 鑑定完成後送交家長審核，通過即變成專屬抽獎卡 */}
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={handleSendAppraisedItemForReview}
+                  disabled={isSubmittingReview || submittedForReview}
+                  className={`w-full py-3.5 px-4 rounded-2xl font-black text-sm sm:text-base flex items-center justify-center gap-2 cursor-pointer transition-all ${
+                    submittedForReview
+                      ? 'bg-emerald-100 text-emerald-700 border-2 border-emerald-300 cursor-default'
+                      : 'toy-btn-primary text-white disabled:opacity-60'
+                  }`}
+                >
+                  {isSubmittingReview ? (
+                    <>
+                      <Loader2 size={18} className="animate-spin" />
+                      <span>正在壓縮並送交家長審核...</span>
+                    </>
+                  ) : submittedForReview ? (
+                    <>
+                      <CheckCircle2 size={18} />
+                      <span>已送交家長審核 ✓（通過就會加入抽獎池）</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send size={17} />
+                      <span>✨ 送交家長審核（變成抽獎卡）</span>
+                    </>
+                  )}
+                </button>
               </div>
             </div>
           ) : (

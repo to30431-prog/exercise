@@ -1,5 +1,6 @@
 import { MathProblem, ExerciseConfig, BatchResult, Subject, Grade2Question, GachaCard, RewardCardItem, SavedArtwork } from "../types";
 import { GRADE2_QUESTIONS } from "../src/data/grade2Questions";
+import { speakText, fetchAiTtsAudioUrl, isAiTtsEnabled } from "../src/services/speechService";
 
 export const ANSWERED_IDS_KEY = 'yuchen_answered_ids';
 export const MAGIC_ENERGY_KEY = 'yuchen_magic_energy';
@@ -558,57 +559,16 @@ export const appraiseMagicItem = async (
 };
 
 export const textToSpeech = async (text: string): Promise<string | null> => {
-  try {
-    const response = await fetch("/api/text-to-speech", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ text }),
-    });
-
-    if (!response.ok) {
-      throw new Error("Failed to fetch speech");
-    }
-
-    const { base64Audio } = await response.json();
-    if (base64Audio) {
-      const pcmData = Uint8Array.from(atob(base64Audio), c => c.charCodeAt(0));
-      const wavHeader = new ArrayBuffer(44);
-      const view = new DataView(wavHeader);
-      
-      view.setUint32(0, 0x52494646, false);
-      view.setUint32(4, 36 + pcmData.length, true);
-      view.setUint32(8, 0x57415645, false);
-      
-      view.setUint32(12, 0x666d7420, false);
-      view.setUint32(16, 16, true);
-      view.setUint16(20, 1, true);
-      view.setUint16(22, 1, true);
-      view.setUint32(24, 24000, true);
-      view.setUint32(28, 24000 * 2, true);
-      view.setUint16(32, 2, true);
-      view.setUint16(34, 16, true);
-      
-      view.setUint32(36, 0x64617461, false);
-      view.setUint32(40, pcmData.length, true);
-      
-      const wavBlob = new Blob([wavHeader, pcmData], { type: 'audio/wav' });
-      return URL.createObjectURL(wavBlob);
-    }
-  } catch (error) {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = 'zh-TW';
-        utterance.rate = 0.95;
-        utterance.pitch = 1.15;
-        window.speechSynthesis.speak(utterance);
-      } catch {
-        // ignore
-      }
-    }
+  // 預設優先使用瀏覽器內建 zh-TW 語音，不消耗 AI 配額
+  if (!isAiTtsEnabled()) {
+    await speakText(text);
+    return null;
   }
+  const cachedOrFetchedUrl = await fetchAiTtsAudioUrl(text);
+  if (cachedOrFetchedUrl) {
+    return cachedOrFetchedUrl;
+  }
+  // 失敗或超額時自動降級使用瀏覽器內建語音
+  await speakText(text);
   return null;
 };

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { GachaCard, GachaHistoryEntry, RewardCardItem } from '../types';
 import {
   Gem,
@@ -11,6 +11,8 @@ import {
   Coins,
   History,
   RefreshCw,
+  X,
+  ZoomIn,
 } from 'lucide-react';
 
 interface JewelryBoxTabProps {
@@ -47,7 +49,25 @@ const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
   const [subTab, setSubTab] = useState<'gacha' | 'kuromi' | 'rewards'>('gacha');
   const [isOpeningBox, setIsOpeningBox] = useState(false);
   const [drawnCard, setDrawnCard] = useState<GachaCard | null>(null);
+  const [previewCard, setPreviewCard] = useState<GachaCard | null>(null);
   const [filterSeries, setFilterSeries] = useState<'all' | 'kuromi' | 'jewelry' | 'custom'>('all');
+
+  useEffect(() => {
+    if (!previewCard) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPreviewCard(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [previewCard]);
+
+  const getHighResImageUrl = (url: string): string => {
+    if (!url) return url;
+    if (url.includes('drive.google.com/thumbnail') && url.includes('sz=w')) {
+      return url.replace(/sz=w\d+/i, 'sz=w1600');
+    }
+    return url;
+  };
 
   // 僅保留 approved === true 的卡片供雨晨抽獎
   const approvedPool = gachaCards.filter(c => c.approved === true);
@@ -59,7 +79,7 @@ const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
       return;
     }
     if (approvedPool.length === 0) {
-      onShowBanner('💡 目前抽獎箱還沒有已審核的卡片，請爸媽到「家長」後台開啟喔！');
+      onShowBanner('💡 目前抽獎箱還沒有已審核的卡片，請爸媽到「家長後台」開啟喔！');
       return;
     }
 
@@ -104,7 +124,7 @@ const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
         : r
     );
     onUpdateRewardCards(updated);
-    onShowBanner(`🎁 成功兌換「${reward.title}」！請找爸媽在「家長」分頁勾選實現願望 ✨`);
+    onShowBanner(`🎁 成功兌換「${reward.title}」！請找爸媽在「家長後台」勾選實現願望 ✨`);
   };
 
   const rarityBadge = (rarity: GachaCard['rarity']) => {
@@ -336,7 +356,19 @@ const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
           </button>
 
           {drawnCard && (
-            <div className="w-full max-w-md toy-card-3d-active rounded-3xl p-5 flex flex-col items-center space-y-3 animate-bounce">
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => setPreviewCard(drawnCard)}
+              onKeyDown={e => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setPreviewCard(drawnCard);
+                }
+              }}
+              className="w-full max-w-md toy-card-3d-active rounded-3xl p-5 flex flex-col items-center space-y-3 animate-bounce cursor-pointer hover:scale-[1.02] transition-transform"
+              title="點擊檢視完整高清大圖"
+            >
               <div className="flex items-center gap-2">
                 <span
                   className={`px-3 py-0.5 rounded-full text-xs font-black border ${rarityBadge(
@@ -365,6 +397,9 @@ const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
 
               <h4 className="text-xl font-black text-purple-900">{drawnCard.title}</h4>
               <p className="text-xs sm:text-sm font-bold text-amber-900">{drawnCard.description}</p>
+              <span className="inline-flex items-center gap-1 text-xs font-black text-purple-700 bg-white/80 px-3 py-1 rounded-full">
+                <ZoomIn size={13} /> 點擊檢視完整大圖
+              </span>
             </div>
           )}
 
@@ -422,65 +457,89 @@ const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
-            {filteredApprovedCards.map(card => (
-              <div
-                key={card.id}
-                className={`rounded-[1.75rem] p-4 flex flex-col items-center text-center justify-between gap-2.5 transition-all ${
-                  card.unlocked
-                    ? 'toy-card-3d bg-white'
-                    : 'bg-slate-100/80 border-3 border-dashed border-slate-300 opacity-75'
-                }`}
-              >
-                <div className="w-full flex items-center justify-between">
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-black border ${rarityBadge(
-                      card.rarity
-                    )}`}
-                  >
-                    {card.rarity}
-                  </span>
-                  {card.unlocked ? (
-                    <span className="text-xs font-black text-pink-600 bg-pink-50 px-2 py-0.5 rounded-full border border-pink-200">
-                      擁有 ×{card.unlockedCount || 1}
+            {filteredApprovedCards.map(card => {
+              const isUnlocked = card.unlocked === true;
+              return (
+                <div
+                  key={card.id}
+                  role={isUnlocked ? 'button' : undefined}
+                  tabIndex={isUnlocked ? 0 : undefined}
+                  onClick={isUnlocked ? () => setPreviewCard(card) : undefined}
+                  onKeyDown={
+                    isUnlocked
+                      ? e => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setPreviewCard(card);
+                          }
+                        }
+                      : undefined
+                  }
+                  className={`rounded-[1.75rem] p-4 flex flex-col items-center text-center justify-between gap-2.5 transition-all select-none ${
+                    isUnlocked
+                      ? 'toy-card-3d bg-white cursor-pointer hover:-translate-y-1.5 hover:shadow-xl active:translate-y-0.5 group'
+                      : 'bg-slate-100/80 border-3 border-dashed border-slate-300 opacity-75 cursor-default'
+                  }`}
+                >
+                  <div className="w-full flex items-center justify-between">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-black border ${rarityBadge(
+                        card.rarity
+                      )}`}
+                    >
+                      {card.rarity}
                     </span>
-                  ) : (
-                    <span className="text-xs font-bold text-slate-400">未解鎖 🔒</span>
-                  )}
-                </div>
-
-                {card.unlocked ? (
-                  card.imageUrl ? (
-                    <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-2xl overflow-hidden border-3 border-purple-200 shadow-sm bg-purple-50">
-                      <img
-                        src={card.imageUrl}
-                        alt={card.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                  ) : (
-                    <div className="w-20 h-20 rounded-3xl bg-gradient-to-b from-purple-50 to-pink-50 border-2 border-purple-200 flex items-center justify-center text-4xl shadow-inner">
-                      {card.emoji}
-                    </div>
-                  )
-                ) : (
-                  <div className="w-20 h-20 rounded-3xl bg-slate-200 flex items-center justify-center text-3xl text-slate-400">
-                    ❓
+                    {isUnlocked ? (
+                      <span className="text-xs font-black text-pink-600 bg-pink-50 px-2 py-0.5 rounded-full border border-pink-200">
+                        擁有 ×{card.unlockedCount || 1}
+                      </span>
+                    ) : (
+                      <span className="text-xs font-bold text-slate-400">未解鎖 🔒</span>
+                    )}
                   </div>
-                )}
 
-                <div className="space-y-1">
-                  <h4 className="font-black text-sm sm:text-base text-slate-800 leading-snug">
-                    {card.unlocked ? card.title : '神秘未解鎖卡片'}
-                  </h4>
-                  <p className="text-xs font-bold text-slate-500 leading-relaxed">
-                    {card.unlocked
-                      ? card.description
-                      : '去首飾盒抽獎箱（100點）就有機會抽中喔！'}
-                  </p>
+                  {isUnlocked ? (
+                    card.imageUrl ? (
+                      <div className="relative w-28 h-28 sm:w-32 sm:h-32 rounded-2xl overflow-hidden border-3 border-purple-200 shadow-sm bg-purple-50 group-hover:border-pink-400 transition-colors">
+                        <img
+                          src={card.imageUrl}
+                          alt={card.title}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                        <span className="absolute bottom-1.5 right-1.5 w-7 h-7 rounded-full bg-white/90 text-purple-600 shadow-sm flex items-center justify-center opacity-90 group-hover:scale-110 transition-transform">
+                          <ZoomIn size={14} />
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="w-20 h-20 rounded-3xl bg-gradient-to-b from-purple-50 to-pink-50 border-2 border-purple-200 flex items-center justify-center text-4xl shadow-inner group-hover:scale-105 transition-transform">
+                        {card.emoji}
+                      </div>
+                    )
+                  ) : (
+                    <div className="w-20 h-20 rounded-3xl bg-slate-200 flex items-center justify-center text-3xl text-slate-400">
+                      ❓
+                    </div>
+                  )}
+
+                  <div className="space-y-1">
+                    <h4 className="font-black text-sm sm:text-base text-slate-800 leading-snug">
+                      {isUnlocked ? card.title : '神秘未解鎖卡片'}
+                    </h4>
+                    <p className="text-xs font-bold text-slate-500 leading-relaxed">
+                      {isUnlocked
+                        ? card.description
+                        : '去首飾盒抽獎箱（100點）就有機會抽中喔！'}
+                    </p>
+                    {isUnlocked && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-black text-purple-600 pt-0.5">
+                        <ZoomIn size={12} /> 點擊看完整大圖
+                      </span>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -490,7 +549,7 @@ const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
         <div className="space-y-3.5">
           <div className="toy-card-3d rounded-2xl p-4 bg-gradient-to-r from-rose-50 to-amber-50 flex items-center justify-between">
             <p className="text-xs sm:text-sm font-black text-slate-700">
-              💖 雨晨可以用魔法能量兌換下面的「願望獎勵卡」，兌換後請爸媽到「家長」分頁打勾實現喔！
+              💖 雨晨可以用魔法能量兌換下面的「願望獎勵卡」，兌換後請爸媽到「家長後台」打勾實現喔！
             </p>
           </div>
 
@@ -518,7 +577,7 @@ const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
                       </span>
                     )}
                     {reward.redeemedCount > 0 && (
-                      <span className="inline-flex items-center gap-1 text-xs font-black text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                      <span className="inline-flex items-center gap-1 text-xs font-black text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">
                         <CheckCircle2 size={12} /> 已實現 {reward.redeemedCount} 次
                       </span>
                     )}
@@ -534,6 +593,76 @@ const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
                 </button>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* 已解鎖收藏卡片全螢幕大圖預覽燈箱（Lightbox） */}
+      {previewCard && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4"
+          onClick={() => setPreviewCard(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`收藏卡片預覽：${previewCard.title}`}
+        >
+          <div
+            className="relative w-full max-w-xl max-h-[90dvh] overflow-y-auto toy-card-3d rounded-[2.25rem] bg-gradient-to-b from-white via-purple-50/40 to-pink-50/50 p-5 sm:p-6 flex flex-col items-center text-center gap-4 shadow-2xl"
+            onClick={e => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setPreviewCard(null)}
+              aria-label="關閉大圖預覽"
+              className="absolute top-3.5 right-3.5 z-10 w-10 h-10 rounded-full bg-white/95 hover:bg-rose-50 text-slate-700 hover:text-rose-600 border-2 border-purple-200 shadow-md flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <X size={20} />
+            </button>
+
+            {/* 頂部稀有度與持有數量徽章 */}
+            <div className="flex flex-wrap items-center justify-center gap-2 pr-8">
+              <span
+                className={`px-3.5 py-1 rounded-full text-xs sm:text-sm font-black border-2 shadow-xs ${rarityBadge(
+                  previewCard.rarity
+                )}`}
+              >
+                {previewCard.rarity} 收藏卡
+              </span>
+              <span className="px-3 py-1 rounded-full text-xs sm:text-sm font-black text-pink-600 bg-pink-50 border-2 border-pink-200">
+                擁有 ×{previewCard.unlockedCount || 1}
+              </span>
+              {previewCard.unlockedAt && (
+                <span className="px-3 py-1 rounded-full text-xs font-bold text-purple-700 bg-purple-50 border border-purple-200">
+                  獲得於 {previewCard.unlockedAt}
+                </span>
+              )}
+            </div>
+
+            {/* 未裁切完整比例高清卡片大圖 */}
+            {previewCard.imageUrl ? (
+              <div className="w-full rounded-3xl bg-white/95 border-4 border-white shadow-inner p-2 sm:p-3 flex items-center justify-center">
+                <img
+                  src={getHighResImageUrl(previewCard.imageUrl)}
+                  alt={previewCard.title}
+                  referrerPolicy="no-referrer"
+                  className="w-full max-h-[58dvh] object-contain rounded-2xl"
+                />
+              </div>
+            ) : (
+              <div className="w-44 h-44 sm:w-52 sm:h-52 rounded-[2.5rem] bg-gradient-to-b from-purple-100 via-pink-50 to-amber-50 border-4 border-white shadow-lg flex items-center justify-center text-8xl">
+                {previewCard.emoji}
+              </div>
+            )}
+
+            {/* 卡片名稱與紀念說明文字 */}
+            <div className="space-y-1.5 max-w-md px-1">
+              <h3 className="text-2xl sm:text-3xl font-black text-purple-900 leading-tight">
+                {previewCard.title}
+              </h3>
+              <p className="text-sm sm:text-base font-bold text-slate-600 leading-relaxed">
+                {previewCard.description}
+              </p>
+            </div>
           </div>
         </div>
       )}

@@ -2,6 +2,8 @@ import React, { useState, useRef } from 'react';
 import { GachaCard, Grade2Question, RewardCardItem } from '../types';
 import { GRADE2_QUESTIONS, SUBJECT_NAMES } from '../src/data/grade2Questions';
 import { ANSWERED_IDS_KEY } from '../services/geminiService';
+import { getParentPin, setParentPin } from '../services/academyStateService';
+import { isAiTtsEnabled, setAiTtsEnabled } from '../src/services/speechService';
 import {
   compressImageToWebP,
   uploadCardToCloud,
@@ -25,6 +27,9 @@ import {
   Loader2,
   Cloud,
   Smartphone,
+  ArrowLeft,
+  KeyRound,
+  Volume2,
 } from 'lucide-react';
 
 interface ParentAdminTabProps {
@@ -42,6 +47,7 @@ interface ParentAdminTabProps {
   lastCloudSyncTime: string | null;
   onSyncCloudPool: () => void;
   onCloudSyncTimestampUpdate: (taipeiTime: string) => void;
+  onExitParentMode: () => void;
 }
 
 const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
@@ -59,8 +65,14 @@ const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
   lastCloudSyncTime,
   onSyncCloudPool,
   onCloudSyncTimestampUpdate,
+  onExitParentMode,
 }) => {
   const [section, setSection] = useState<'cards' | 'questions' | 'rewards'>('cards');
+  const [isEditingPin, setIsEditingPin] = useState(false);
+  const [newPinValue, setNewPinValue] = useState('');
+  const [confirmPinValue, setConfirmPinValue] = useState('');
+  const [currentPinPreview, setCurrentPinPreview] = useState(() => getParentPin());
+  const [aiTtsOn, setAiTtsOn] = useState(() => isAiTtsEnabled());
   const batchInputRef = useRef<HTMLInputElement>(null);
   const singlePhotoInputRef = useRef<HTMLInputElement>(null);
 
@@ -91,9 +103,13 @@ const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
   const [newRewardEmoji, setNewRewardEmoji] = useState('🎁');
   const [newRewardCost, setNewRewardCost] = useState(100);
 
-  // 找出目前瀏覽器中尚未同步至雲端硬碟的本地已審核照片卡片（例如剛上傳的星葉喵1～8）
+  // 區分「待審核卡片」與「已審核抽獎卡片」
+  const pendingReviewCards = gachaCards.filter(c => c.approved === false);
+  const approvedCards = gachaCards.filter(c => c.approved === true);
+
+  // 找出目前瀏覽器中尚未同步至雲端硬碟的本地照片卡片（含待審核與已審核）
   const unsyncedLocalCards = gachaCards.filter(
-    c => c.approved === true && !c.isCloudSynced && Boolean(c.imageUrl)
+    c => !c.isCloudSynced && Boolean(c.imageUrl)
   );
 
   // 1. 批次新增照片：前端 Canvas 自動縮放<=600px 轉 WebP(<=80KB)，逐張序列上傳至 GAS 雲端硬碟
@@ -340,7 +356,7 @@ const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
     onShowBanner(`✨ 已新增卡片「${card.title}」並排入首飾盒抽獎池！`);
   };
 
-  // 切換已審核狀態並同步通知 GAS toggleApprove
+  // 切換已審核狀態（通過審核 / 停用），同步通知 GAS toggleApprove；若為離線待審照片卡則在通過時補上傳至雲端
   const handleToggleApproveCard = async (id: string) => {
     const target = gachaCards.find(c => c.id === id);
     if (!target) return;
@@ -352,11 +368,60 @@ const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
     if (target.isCloudSynced || target.cloudFileId) {
       const res = await toggleCloudCardApprove(target, nextApproved);
       if (res.ok) {
-        onShowBanner(`☁️ 已同步更新雲端「${target.title}」為${nextApproved ? '已審核啟用' : '已停用'}`);
+        onShowBanner(
+          nextApproved
+            ? `🎉 已通過審核並同步雲端！「${target.title}」已正式加入雨晨的抽獎池！`
+            : `☁️ 已將雲端「${target.title}」改回待審核／停用狀態`
+        );
       } else if (res.error) {
         onShowBanner(`⚠️ ${res.error}`);
       }
+      return;
     }
+
+    // 若是離線時由畫布/鑑定師送審的本地照片卡，通過審核時自動壓縮並補推上 Google Drive 雲端
+    if (nextApproved && target.imageUrl) {
+      try {
+        const compressedWebP = await compressImageToWebP(target.imageUrl);
+        const uploadRes = await uploadCardToCloud({
+          id: target.id,
+          title: target.title,
+          rarity: target.rarity,
+          series: target.series || 'custom',
+          emoji: target.emoji || '🎨',
+          description: target.description || '雨晨親手創作並通過審核的專屬紀念卡 ✨',
+          approved: true,
+          imageBase64: compressedWebP,
+        });
+        if (uploadRes.ok && uploadRes.card) {
+          onUpdateGachaCards(
+            updated.map(c =>
+              c.id === target.id
+                ? {
+                    ...c,
+                    id: uploadRes.card?.id || c.id,
+                    imageUrl: uploadRes.card?.imageUrl || compressedWebP,
+                    cloudFileId: uploadRes.card?.cloudFileId,
+                    isCloudSynced: true,
+                    approved: true,
+                  }
+                : c
+            )
+          );
+          onCloudSyncTimestampUpdate(formatTaipeiTime(Date.now()));
+          onShowBanner(`🎉 已通過審核並同步至 Google Drive！「${target.title}」正式加入抽獎池！`);
+          return;
+        }
+      } catch {
+        // 離線降級：已先在本機通過審核
+      }
+    }
+
+    onShowBanner(
+      nextApproved
+        ? `🎉 已通過審核！「${target.title}」已正式加入雨晨的抽獎池！`
+        : `⏳ 已將「${target.title}」移回待審核清單`
+    );
   };
 
   // 刪除卡片並同步通知 GAS delete
@@ -456,6 +521,25 @@ const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
     onUpdateRewardCards(rewardCards.filter(r => r.id !== id));
   };
 
+  const handleSaveNewPin = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = newPinValue.trim();
+    if (cleaned.length < 4) {
+      onShowBanner('💡 新密碼請至少輸入 4 個數字或字元喔！');
+      return;
+    }
+    if (cleaned !== confirmPinValue.trim()) {
+      onShowBanner('⚠️ 兩次輸入的新密碼不一致，請再確認一次！');
+      return;
+    }
+    const saved = setParentPin(cleaned);
+    setCurrentPinPreview(saved);
+    setNewPinValue('');
+    setConfirmPinValue('');
+    setIsEditingPin(false);
+    onShowBanner('🔐 家長密碼已更新並儲存！下次進入後台請使用新密碼');
+  };
+
   const allQuestions = [...customQuestions, ...GRADE2_QUESTIONS];
   const filteredQuestions = allQuestions.filter(q =>
     filterSubject === 'all' ? true : q.subject === filterSubject
@@ -463,6 +547,96 @@ const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
 
   return (
     <div className="w-full max-w-4xl mx-auto flex flex-col space-y-4">
+      {/* 返回教室頂部操作列 + 語音引擎切換 + 修改家長密碼入口 */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <button
+          type="button"
+          onClick={onExitParentMode}
+          className="toy-btn-primary text-white px-4 py-2.5 rounded-2xl font-black text-sm flex items-center gap-1.5 cursor-pointer"
+        >
+          <ArrowLeft size={17} />
+          <span>返回教室</span>
+        </button>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const next = setAiTtsEnabled(!aiTtsOn);
+              setAiTtsOn(next);
+              onShowBanner(
+                next
+                  ? '🔊 已開啟 AI 進階語音（附文字快取與超額自動降級免費語音保護）'
+                  : '🔇 已切回「瀏覽器內建免費語音（zh-TW）」，完全不消耗 AI 配額！'
+              );
+            }}
+            className={`toy-card-3d px-3.5 py-2 rounded-2xl font-black text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer ${
+              aiTtsOn ? 'text-purple-700' : 'text-emerald-700'
+            }`}
+            title="預設使用瀏覽器內建繁體中文語音，不消耗 AI 配額"
+          >
+            <Volume2 size={16} />
+            <span>{aiTtsOn ? 'AI 語音：已開啟' : '語音：免費內建（省額度）'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsEditingPin(prev => !prev)}
+            className="toy-card-3d px-4 py-2 rounded-2xl font-black text-xs sm:text-sm text-teal-800 flex items-center gap-1.5 cursor-pointer"
+          >
+            <KeyRound size={16} className="text-teal-600" />
+            <span>{isEditingPin ? '收合密碼設定' : '修改家長密碼'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 修改家長密碼設定區塊 */}
+      {isEditingPin && (
+        <form
+          onSubmit={handleSaveNewPin}
+          className="toy-card-3d rounded-[1.75rem] p-4 bg-teal-50/80 border-2 border-teal-200 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-black text-sm sm:text-base text-teal-900 flex items-center gap-1.5">
+              <KeyRound size={17} className="text-teal-600" />
+              <span>修改家長後台密碼（存於本機瀏覽器）</span>
+            </h3>
+            <span className="text-xs font-bold text-teal-700 bg-white px-2.5 py-0.5 rounded-full border border-teal-200">
+              目前密碼長度：{currentPinPreview.length} 碼
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={12}
+              value={newPinValue}
+              onChange={e => setNewPinValue(e.target.value)}
+              placeholder="輸入新密碼（至少 4 碼）"
+              className="px-3.5 py-2 rounded-xl border-2 border-teal-200 bg-white font-bold text-sm"
+            />
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={12}
+              value={confirmPinValue}
+              onChange={e => setConfirmPinValue(e.target.value)}
+              placeholder="再次確認新密碼"
+              className="px-3.5 py-2 rounded-xl border-2 border-teal-200 bg-white font-bold text-sm"
+            />
+            <button
+              type="submit"
+              className="toy-btn-amber text-white px-4 py-2 rounded-xl font-black text-sm cursor-pointer"
+            >
+              儲存新密碼
+            </button>
+          </div>
+          <p className="text-xs font-bold text-slate-500">
+            提示：家長後台可由頂部「雨晨魔法教室」標題／魔法貓咪連點 5 下（或長按 2 秒），或畫面左上角連點 5 下開啟。
+          </p>
+        </form>
+      )}
+
       {/* 頂部家長後台管理面板與魔法能量調整器 + 雲端卡池手動同步 */}
       <div className="toy-card-3d rounded-[2rem] p-4 sm:p-5 flex flex-col gap-3">
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -519,6 +693,103 @@ const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
         </div>
       </div>
 
+      {/* ⏳ 家長後台最上方醒目顯示：待審核卡片清單（畫布 / 鑑定師送審的作品） */}
+      <div
+        className={`toy-card-3d rounded-[2rem] p-4 sm:p-5 space-y-3 border-3 ${
+          pendingReviewCards.length > 0
+            ? 'bg-gradient-to-br from-amber-50 via-rose-50/70 to-purple-50/70 border-amber-300'
+            : 'bg-white/95 border-slate-200'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-black text-lg sm:text-xl text-amber-900 flex items-center gap-2">
+              <span>⏳ 待審核卡片清單</span>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-xs font-black ${
+                  pendingReviewCards.length > 0
+                    ? 'bg-rose-500 text-white animate-pulse'
+                    : 'bg-slate-200 text-slate-600'
+                }`}
+              >
+                {pendingReviewCards.length} 張待審
+              </span>
+            </h3>
+            <p className="text-xs font-bold text-slate-600 mt-0.5">
+              雨晨在「畫布」或「鑑定師」送審的作品會先出現在這裡，點擊「通過審核」就會同步雲端並正式加入抽獎池！
+            </p>
+          </div>
+        </div>
+
+        {pendingReviewCards.length === 0 ? (
+          <div className="rounded-2xl bg-slate-50/90 border-2 border-dashed border-slate-200 px-4 py-3 text-xs sm:text-sm font-bold text-slate-500 text-center">
+            ✨ 目前沒有等待審核的新作品，雨晨在畫布或鑑定師送審後會立刻顯示在這裡喔！
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {pendingReviewCards.map(card => (
+              <div
+                key={card.id}
+                className="rounded-2xl p-3.5 bg-white border-2 border-amber-300 shadow-sm flex items-center gap-3 justify-between"
+              >
+                <div className="w-16 h-16 rounded-2xl bg-purple-50 border-2 border-amber-200 flex items-center justify-center overflow-hidden shrink-0 text-2xl">
+                  {card.imageUrl ? (
+                    <img
+                      src={card.imageUrl}
+                      alt={card.title}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-contain bg-white"
+                    />
+                  ) : (
+                    card.emoji
+                  )}
+                </div>
+
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">
+                      待審核
+                    </span>
+                    <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-purple-100 text-purple-700">
+                      {card.rarity}
+                    </span>
+                    {card.isCloudSynced ? (
+                      <span className="inline-flex items-center gap-0.5 text-[10px] font-black px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-700">
+                        <Cloud size={10} /> 雲端
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-0.5 text-[10px] font-black px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                        <Smartphone size={10} /> 本機
+                      </span>
+                    )}
+                  </div>
+                  <p className="font-black text-sm text-slate-800 truncate mt-0.5">{card.title}</p>
+                  <p className="text-xs font-bold text-slate-500 truncate">{card.description}</p>
+                </div>
+
+                <div className="flex flex-col gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleApproveCard(card.id)}
+                    className="px-3 py-1.5 rounded-xl font-black text-xs bg-emerald-500 hover:bg-emerald-600 text-white flex items-center gap-1 cursor-pointer shadow-xs transition-colors"
+                  >
+                    <CheckCircle2 size={14} /> 通過審核
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteCard(card.id)}
+                    className="px-3 py-1 rounded-xl font-bold text-[11px] bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                    title="退回並刪除此待審卡片"
+                  >
+                    <Trash2 size={12} /> 刪除
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* 三大後台子頁籤：卡片庫 & 審核 / 題庫管理 / 獎勵勾選 */}
       <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
         <button
@@ -529,7 +800,7 @@ const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
           } py-3 px-3 rounded-2xl font-black text-xs sm:text-base flex items-center justify-center gap-1.5 cursor-pointer`}
         >
           <ImagePlus size={18} className="text-purple-600 shrink-0" />
-          <span>卡片庫 & 審核 ({gachaCards.length})</span>
+          <span>已審核卡片 ({approvedCards.length})</span>
         </button>
 
         <button
@@ -691,23 +962,19 @@ const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
             </div>
           </div>
 
-          {/* 卡片庫審核清單 */}
+          {/* 已審核抽獎卡片清單（與上方待審核專區清楚區隔） */}
           <div className="toy-card-3d rounded-[2rem] p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <h3 className="font-black text-base sm:text-lg text-slate-800">
-                所有抽獎卡片審核清單（切換「已審核」或刪除將自動同步雲端索引）
+                ✅ 已審核抽獎卡片清單（共 {approvedCards.length} 張，可隨時移回待審核或刪除同步雲端）
               </h3>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {gachaCards.map(card => (
+              {approvedCards.map(card => (
                 <div
                   key={card.id}
-                  className={`rounded-2xl p-3.5 border-2 flex items-center gap-3 justify-between ${
-                    card.approved
-                      ? 'bg-white border-emerald-200'
-                      : 'bg-slate-50 border-slate-200 opacity-75'
-                  }`}
+                  className="rounded-2xl p-3.5 border-2 flex items-center gap-3 justify-between bg-white border-emerald-200"
                 >
                   <div className="w-12 h-12 rounded-xl bg-purple-50 border border-purple-200 flex items-center justify-center overflow-hidden shrink-0 text-2xl">
                     {card.imageUrl ? (
@@ -747,21 +1014,10 @@ const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
                     <button
                       type="button"
                       onClick={() => handleToggleApproveCard(card.id)}
-                      className={`px-3 py-1.5 rounded-xl font-black text-xs flex items-center gap-1 cursor-pointer ${
-                        card.approved
-                          ? 'bg-emerald-500 text-white'
-                          : 'bg-slate-200 text-slate-600'
-                      }`}
+                      className="px-3 py-1.5 rounded-xl font-black text-xs flex items-center gap-1 cursor-pointer bg-emerald-500 hover:bg-emerald-600 text-white"
+                      title="點擊可暫時停用並移回待審核清單"
                     >
-                      {card.approved ? (
-                        <>
-                          <CheckCircle2 size={14} /> 已審核
-                        </>
-                      ) : (
-                        <>
-                          <XCircle size={14} /> 已停用
-                        </>
-                      )}
+                      <CheckCircle2 size={14} /> 已審核
                     </button>
                     <button
                       type="button"
