@@ -4,17 +4,205 @@
   --font-sans: "Fredoka", "Noto Sans TC", ui-sans-serif, system-ui, sans-serif;
 }
 
-body {
-  @apply bg-[#f0f9ff] m-0 overflow-hidden select-none;
+html,
+body,
+#root {
+  min-height: 100dvh;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: linear-gradient(165deg, #e0f2fe 0%, #f3e8ff 48%, #fffbeb 100%);
+  background-attachment: fixed;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .canvas-container {
   touch-action: none;
 }
 
+/* 3D 卡通泡泡字標題（厚實白色外框 + 立體底部投影） */
+.toy-title-3d {
+  color: #ec4899;
+  text-shadow:
+    -2px -2px 0 #ffffff,
+     2px -2px 0 #ffffff,
+    -2px  2px 0 #ffffff,
+     2px  2px 0 #ffffff,
+     0px  3px 0 #ffffff,
+     0px  5px 0 #f472b6,
+     0px  8px 14px rgba(190, 24, 93, 0.24);
+}
+
+/* 3D 黏土玩具徽章（高光內陰影 + 厚底外框） */
+.toy-badge-3d {
+  background: linear-gradient(180deg, #ffffff 0%, #fff1f2 100%);
+  border: 2.5px solid #fbcfe8;
+  box-shadow:
+    0 4px 0 #f472b6,
+    0 6px 12px rgba(244, 114, 182, 0.2),
+    inset 0 2px 0 #ffffff;
+}
+
+/* 3D 厚底按壓卡片（未選取狀態） */
+.toy-card-3d {
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  border: 3px solid #e2e8f0;
+  box-shadow:
+    0 7px 0 #cbd5e1,
+    0 11px 18px rgba(15, 23, 42, 0.08),
+    inset 0 2px 1px #ffffff;
+  transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.toy-card-3d:hover {
+  transform: translateY(-2px);
+  border-color: #cbd5e1;
+  box-shadow:
+    0 9px 0 #cbd5e1,
+    0 14px 22px rgba(15, 23, 42, 0.11),
+    inset 0 2px 1px #ffffff;
+}
+
+.toy-card-3d:active {
+  transform: translateY(5px);
+  box-shadow:
+    0 2px 0 #cbd5e1,
+    0 4px 8px rgba(15, 23, 42, 0.08),
+    inset 0 2px 1px #ffffff;
+}
+
+/* 3D 厚底按壓卡片（選取狀態：溫暖琥珀金高光立體底座，無殘留粉紅外框） */
+.toy-card-3d-active {
+  background: linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%);
+  border: 3px solid #f59e0b;
+  box-shadow:
+    0 7px 0 #d97706,
+    0 12px 20px rgba(245, 158, 11, 0.24),
+    inset 0 3px 2px #ffffff;
+  transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.14s ease;
+}
+
+.toy-card-3d-active:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 9px 0 #d97706,
+    0 15px 24px rgba(245, 158, 11, 0.28),
+    inset 0 3px 2px #ffffff;
+}
+
+.toy-card-3d-active:active {
+  transform: translateY(5px);
+  box-shadow:
+    0 2px 0 #d97706,
+    0 4px 8px rgba(245, 158, 11, 0.18),
+    inset 0 2px 1px #ffffff;
+}
+
+/* 3D 玩具大按鈕（主冒險按鈕 - 魔法藍紫粉） */
+.toy-btn-primary {
+  background: linear-gradient(180deg, #a855f7 0%, #ec4899 100%);
+  border: 3px solid #ffffff;
+  box-shadow:
+    0 8px 0 #be185d,
+    0 13px 22px rgba(190, 24, 93, 0.28),
+    inset 0 3px 2px rgba(255, 255, 255, 0.55);
+  transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.14s ease;
+}
+
+.toy-btn-primary:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow:
+    0 10px 0 #be185d,
+    0 16px 26px rgba(190, 24, 93, 0.34),
+    inset 0 3px 2px rgba(255, 255, 255, 0.65);
+}
+
+.toy-btn-primary:active:not(:disabled) {
+  transform: translateY(6px);
+  box-shadow:
+    0 2px 0 #be185d,
+    0 4px 10px rgba(190, 24, 93, 0.22),
+    inset 0 2px 1px rgba(255, 255, 255, 0.45);
+}
+
+/* 3D 玩具大按鈕（AI 召喚按鈕 - 陽光蜜桃橘金） */
+.toy-btn-amber {
+  background: linear-gradient(180deg, #fbbf24 0%, #f97316 100%);
+  border: 3px solid #ffffff;
+  box-shadow:
+    0 8px 0 #c2410c,
+    0 13px 22px rgba(194, 65, 12, 0.26),
+    inset 0 3px 2px rgba(255, 255, 255, 0.65);
+  transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.14s ease;
+}
+
+.toy-btn-amber:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow:
+    0 10px 0 #c2410c,
+    0 16px 26px rgba(194, 65, 12, 0.32),
+    inset 0 3px 2px rgba(255, 255, 255, 0.7);
+}
+
+.toy-btn-amber:active:not(:disabled) {
+  transform: translateY(6px);
+  box-shadow:
+    0 2px 0 #c2410c,
+    0 4px 10px rgba(194, 65, 12, 0.2),
+    inset 0 2px 1px rgba(255, 255, 255, 0.5);
+}
+
+/* 3D 玩具小按鈕與選項卡片 */
+.toy-option-3d {
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  border: 3px solid #cbd5e1;
+  box-shadow:
+    0 6px 0 #94a3b8,
+    0 10px 16px rgba(15, 23, 42, 0.08),
+    inset 0 2px 0 #ffffff;
+  transition: transform 0.12s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.12s ease, border-color 0.12s ease;
+}
+
+.toy-option-3d:hover {
+  transform: translateY(-2px);
+  border-color: #a855f7;
+  box-shadow:
+    0 8px 0 #9333ea,
+    0 12px 20px rgba(147, 51, 234, 0.16),
+    inset 0 2px 0 #ffffff;
+}
+
+.toy-option-3d:active {
+  transform: translateY(5px);
+  border-color: #9333ea;
+  box-shadow:
+    0 1px 0 #9333ea,
+    0 3px 6px rgba(147, 51, 234, 0.14),
+    inset 0 2px 0 #ffffff;
+}
+
+/* 3D 圖示立體底座（Clay Icon Medallion） */
+.toy-icon-base {
+  position: relative;
+  border-radius: 1.15rem;
+  border: 2.5px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 5px 0 var(--toy-shadow, #0284c7),
+    0 8px 12px rgba(15, 23, 42, 0.14),
+    inset 0 3px 3px rgba(255, 255, 255, 0.7),
+    inset 0 -3px 4px rgba(0, 0, 0, 0.12);
+}
+
 @keyframes slow-bounce {
   0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-15px); }
+  50% { transform: translateY(-6px); }
+}
+
+@keyframes float-cloud {
+  0%, 100% { transform: translateY(0px) translateX(0px); }
+  50% { transform: translateY(-8px) translateX(6px); }
 }
 
 @keyframes shake {
@@ -24,7 +212,11 @@ body {
 }
 
 .animate-slow-bounce {
-  animation: slow-bounce 3s ease-in-out infinite;
+  animation: slow-bounce 3.2s ease-in-out infinite;
+}
+
+.animate-float-cloud {
+  animation: float-cloud 6s ease-in-out infinite;
 }
 
 .animate-shake {

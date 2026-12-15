@@ -1,0 +1,1147 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  AppScreen,
+  CompanionPet,
+  MathProblem,
+  PlayerProfile,
+  Subject,
+  WrongQuestionRecord,
+} from '../types';
+import {
+  drawLocalProblems,
+  summonAiProblems,
+  checkBatchAnswers,
+  checkSingleAnswer,
+  textToSpeech,
+  getSubjectProgress,
+} from '../services/geminiService';
+import { SUBJECT_NAMES } from '../src/data/grade2Questions';
+import DrawingBoard, { DrawingBoardHandle } from './DrawingBoard';
+import Mascot from './Mascot';
+import {
+  ChevronLeft,
+  Sparkles,
+  Star,
+  Gem,
+  ClipboardCheck,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  RefreshCw,
+  Volume2,
+  Wand2,
+  Award,
+  Gift,
+  Coins,
+  Shirt,
+} from 'lucide-react';
+
+const Confetti: React.FC = () => (
+  <div className="fixed inset-0 pointer-events-none z-[100] overflow-hidden">
+    {[...Array(40)].map((_, i) => (
+      <div
+        key={i}
+        className="absolute animate-bounce"
+        style={{
+          left: `${Math.random() * 100}%`,
+          top: `-10%`,
+          animation: `confetti-fall ${2 + Math.random() * 3}s linear forwards`,
+          animationDelay: `${Math.random() * 1.5}s`,
+        }}
+      >
+        <div
+          className="w-4 h-4 rounded-sm rotate-45"
+          style={{
+            backgroundColor: ['#F472B6', '#60A5FA', '#FBBF24', '#A78BFA', '#34D399'][i % 5],
+          }}
+        />
+      </div>
+    ))}
+    <style>{`@keyframes confetti-fall { 0% { transform: translateY(0) rotate(0deg); opacity: 1; } 100% { transform: translateY(110vh) rotate(720deg); opacity: 0; } }`}</style>
+  </div>
+);
+
+/* 3D 卡通立體科目圖示（圓潤邊角、高光反光、內陰影與立體底座） */
+export const Subject3DIcon: React.FC<{ subject: Subject }> = ({ subject }) => {
+  switch (subject) {
+    case 'mixed':
+      return (
+        <div
+          className="toy-icon-base w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center flex-shrink-0 bg-gradient-to-b from-fuchsia-400 via-purple-500 to-indigo-500"
+          style={{ '--toy-shadow': '#6b21a8' } as React.CSSProperties}
+        >
+          <svg viewBox="0 0 48 48" className="w-8 h-8 sm:w-9 sm:h-9 drop-shadow">
+            <defs>
+              <linearGradient id="star3d" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#fef08a" />
+                <stop offset="55%" stopColor="#facc15" />
+                <stop offset="100%" stopColor="#ea580c" />
+              </linearGradient>
+            </defs>
+            <rect
+              x="21"
+              y="22"
+              width="6"
+              height="21"
+              rx="3"
+              transform="rotate(-35 24 32)"
+              fill="#fde047"
+              stroke="#ffffff"
+              strokeWidth="1.5"
+            />
+            <path
+              d="M21 5 L25 13 L34 14.5 L27.5 20.5 L29 29.5 L21 25 L13 29.5 L14.5 20.5 L8 14.5 L17 13 Z"
+              fill="url(#star3d)"
+              stroke="#ffffff"
+              strokeWidth="2"
+              strokeLinejoin="round"
+            />
+            <ellipse
+              cx="18"
+              cy="13"
+              rx="3"
+              ry="1.5"
+              transform="rotate(-20 18 13)"
+              fill="#ffffff"
+              opacity="0.8"
+            />
+          </svg>
+        </div>
+      );
+    case 'chinese':
+      return (
+        <div
+          className="toy-icon-base w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center flex-shrink-0 bg-gradient-to-b from-rose-400 to-pink-500"
+          style={{ '--toy-shadow': '#be123c' } as React.CSSProperties}
+        >
+          <svg viewBox="0 0 48 48" className="w-8 h-8 sm:w-9 sm:h-9 drop-shadow">
+            <rect
+              x="9"
+              y="10"
+              width="30"
+              height="28"
+              rx="6"
+              fill="#fff1f2"
+              stroke="#ffffff"
+              strokeWidth="2"
+            />
+            <path d="M24 11 V37" stroke="#f43f5e" strokeWidth="2.5" strokeLinecap="round" />
+            <rect x="13" y="16" width="7" height="3" rx="1.5" fill="#fb7185" />
+            <rect x="13" y="22" width="7" height="3" rx="1.5" fill="#fda4af" />
+            <circle cx="31" cy="21" r="4.5" fill="#facc15" />
+            <ellipse cx="15" cy="13" rx="4" ry="1.2" fill="#ffffff" opacity="0.85" />
+          </svg>
+        </div>
+      );
+    case 'math':
+      return (
+        <div
+          className="toy-icon-base w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center flex-shrink-0 bg-gradient-to-b from-sky-400 to-blue-500"
+          style={{ '--toy-shadow': '#0369a1' } as React.CSSProperties}
+        >
+          <svg viewBox="0 0 48 48" className="w-8 h-8 sm:w-9 sm:h-9 drop-shadow">
+            <rect
+              x="9"
+              y="8"
+              width="30"
+              height="32"
+              rx="7"
+              fill="#eff6ff"
+              stroke="#ffffff"
+              strokeWidth="2"
+            />
+            <rect x="13" y="12" width="22" height="8" rx="3" fill="#38bdf8" />
+            <circle cx="17" cy="26" r="3.2" fill="#f43f5e" />
+            <circle cx="24" cy="26" r="3.2" fill="#facc15" />
+            <circle cx="31" cy="26" r="3.2" fill="#22c55e" />
+            <circle cx="17" cy="34" r="3.2" fill="#a855f7" />
+            <rect x="22" y="31.5" width="12" height="5" rx="2.5" fill="#f97316" />
+          </svg>
+        </div>
+      );
+    case 'english':
+      return (
+        <div
+          className="toy-icon-base w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center flex-shrink-0 bg-gradient-to-b from-amber-400 to-orange-500"
+          style={{ '--toy-shadow': '#b45309' } as React.CSSProperties}
+        >
+          <svg viewBox="0 0 48 48" className="w-8 h-8 sm:w-9 sm:h-9 drop-shadow">
+            <path
+              d="M10 13 C10 9.5 13 7 17 7 H31 C35 7 38 9.5 38 13 V27 C38 30.5 35 33 31 33 H21 L14 39 V33 C11.5 32.5 10 30 10 27 Z"
+              fill="#fffbeb"
+              stroke="#ffffff"
+              strokeWidth="2"
+              strokeLinejoin="round"
+            />
+            <text
+              x="24"
+              y="25"
+              textAnchor="middle"
+              fill="#d97706"
+              fontWeight="900"
+              fontSize="14"
+              fontFamily="Fredoka, sans-serif"
+            >
+              ABC
+            </text>
+            <ellipse cx="17" cy="11" rx="4.5" ry="1.5" fill="#ffffff" opacity="0.9" />
+          </svg>
+        </div>
+      );
+    case 'logic':
+      return (
+        <div
+          className="toy-icon-base w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center flex-shrink-0 bg-gradient-to-b from-emerald-400 to-teal-500"
+          style={{ '--toy-shadow': '#047857' } as React.CSSProperties}
+        >
+          <svg viewBox="0 0 48 48" className="w-8 h-8 sm:w-9 sm:h-9 drop-shadow">
+            <path
+              d="M13 15 H21 C21 11.5 27 11.5 27 15 H34 C35.7 15 37 16.3 37 18 V25 C40.5 25 40.5 31 37 31 V36 C37 37.7 35.7 39 34 39 H13 C11.3 39 10 37.7 10 36 V18 C10 16.3 11.3 15 13 15 Z"
+              fill="#ecfdf5"
+              stroke="#ffffff"
+              strokeWidth="2"
+              strokeLinejoin="round"
+            />
+            <circle cx="23.5" cy="27" r="4.5" fill="#10b981" />
+            <ellipse cx="16" cy="19" rx="3.5" ry="1.4" fill="#ffffff" opacity="0.9" />
+          </svg>
+        </div>
+      );
+  }
+};
+
+const CACHE_KEY = 'magic_classroom_problems_v2';
+
+const SUBJECT_BADGE_STYLES: Record<string, { bg: string; text: string; border: string; label: string }> = {
+  chinese: { bg: 'bg-rose-100', text: 'text-rose-700', border: 'border-rose-300', label: '國語' },
+  math: { bg: 'bg-sky-100', text: 'text-sky-700', border: 'border-sky-300', label: '數學' },
+  english: { bg: 'bg-amber-100', text: 'text-amber-700', border: 'border-amber-300', label: '英文' },
+  logic: { bg: 'bg-emerald-100', text: 'text-emerald-700', border: 'border-emerald-300', label: '邏輯' },
+};
+
+const PET_EMOJI_MAP: Record<CompanionPet['species'], string> = {
+  luna_cat: '🐱',
+  baku_unicorn: '🦄',
+  star_bunny: '🐰',
+  crystal_fox: '🦊',
+};
+
+const OUTFIT_EMOJI_MAP: Record<PlayerProfile['outfit'], string> = {
+  magic_robes: '🧙‍♀️',
+  kuromi_punk: '😈',
+  princess_dress: '👗',
+  island_explorer: '🧭',
+};
+
+const getTopicBadgeLabel = (problem?: MathProblem): string => {
+  if (!problem) return '魔法修煉';
+  const subjName = SUBJECT_NAMES[problem.subject as keyof typeof SUBJECT_NAMES] || '綜合';
+  const topic = problem.topic || '基礎觀念';
+  return `${subjName} · ${topic}`;
+};
+
+export interface ClassroomQuizEngineProps {
+  magicEnergy: number;
+  coins: number;
+  playerProfile: PlayerProfile;
+  companionPet: CompanionPet;
+  wrongQuestionsCount: number;
+  onCompleteRound: (payload: {
+    earnedEnergy: number;
+    earnedCoins: number;
+    earnedPetExp: number;
+    wrongItems: Omit<WrongQuestionRecord, 'wrongCount' | 'lastWrongAt'>[];
+  }) => void;
+  onCorrectMistake: (payload: {
+    questionId: string;
+    earnedEnergy: number;
+    earnedCoins: number;
+    earnedPetExp: number;
+  }) => void;
+  onOpenJewelryBox: () => void;
+  onOpenCharacterModal: () => void;
+  onShowBanner: (msg: string) => void;
+}
+
+const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
+  magicEnergy,
+  coins,
+  playerProfile,
+  companionPet,
+  wrongQuestionsCount,
+  onCompleteRound,
+  onCorrectMistake,
+  onOpenJewelryBox,
+  onOpenCharacterModal,
+  onShowBanner,
+}) => {
+  const [screen, setScreen] = useState<AppScreen>('Home');
+  const [selectedSubject, setSelectedSubject] = useState<Subject>('mixed');
+  const [problems, setProblems] = useState<MathProblem[]>([]);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [correctCount, setCorrectCount] = useState(0);
+  const [lastEarnedEnergy, setLastEarnedEnergy] = useState(0);
+  const [lastEarnedCoins, setLastEarnedCoins] = useState(0);
+  const [feedback, setFeedback] = useState<string>('');
+  const [mascotEmotion, setMascotEmotion] = useState<'idle' | 'happy' | 'thinking' | 'wrong'>('idle');
+  const [correctionMode, setCorrectionMode] = useState<number | null>(null);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [progressStats, setProgressStats] = useState<{ answered: number; total: number }>({
+    answered: 0,
+    total: 100,
+  });
+
+  const drawingBoardRef = useRef<DrawingBoardHandle>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const ROUND_TOTAL = 5;
+
+  const refreshProgress = (subj: Subject = selectedSubject) => {
+    setProgressStats(getSubjectProgress(subj));
+  };
+
+  const textToImage = (text: string): string => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 400;
+    canvas.height = 400;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#FFFBEB';
+      ctx.fillRect(0, 0, 400, 400);
+      ctx.fillStyle = '#7C3AED';
+      ctx.font = 'bold 56px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      if (text.length > 6) {
+        ctx.font = 'bold 30px "Noto Sans TC", sans-serif';
+      } else if (text.length > 3) {
+        ctx.font = 'bold 42px "Noto Sans TC", sans-serif';
+      }
+      const displayStr = text.length > 10 ? text.slice(0, 9) + '…' : text;
+      ctx.fillText(displayStr, 200, 200);
+    }
+    return canvas.toDataURL();
+  };
+
+  useEffect(() => {
+    refreshProgress('mixed');
+    const cached = localStorage.getItem(CACHE_KEY);
+    if (cached) {
+      try {
+        const parsed = JSON.parse(cached);
+        if (parsed && Array.isArray(parsed) && parsed.length > 0 && parsed[0].topic) {
+          setProblems(parsed);
+          const lastIndex = parsed.findIndex((p: MathProblem) => p.status === 'current');
+          setCurrentIndex(lastIndex === -1 ? 0 : lastIndex);
+        }
+      } catch {
+        localStorage.removeItem(CACHE_KEY);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshProgress(selectedSubject);
+  }, [selectedSubject, screen]);
+
+  const saveToCache = (problemsToCache: MathProblem[]) => {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(problemsToCache));
+  };
+
+  const speak = async (text: string) => {
+    if (!text) return;
+    setIsSpeaking(true);
+    try {
+      const audioUrl = await textToSpeech(text);
+      if (audioUrl) {
+        if (audioRef.current) {
+          audioRef.current.pause();
+          audioRef.current.currentTime = 0;
+        }
+
+        const audio = new Audio(audioUrl);
+        audioRef.current = audio;
+
+        audio.onended = () => {
+          setIsSpeaking(false);
+          URL.revokeObjectURL(audioUrl);
+        };
+
+        audio.onerror = () => {
+          setIsSpeaking(false);
+          URL.revokeObjectURL(audioUrl);
+        };
+
+        await audio.play();
+      } else {
+        setIsSpeaking(false);
+      }
+    } catch {
+      setIsSpeaking(false);
+    }
+  };
+
+  useEffect(() => {
+    if (feedback && screen === 'Practice') {
+      speak(feedback);
+    }
+  }, [feedback, screen]);
+
+  const startLocalPractice = (subject: Subject = selectedSubject, forceNew = false) => {
+    setSelectedSubject(subject);
+
+    if (!forceNew && problems.length > 0 && (subject === 'mixed' || problems[0].subject === subject)) {
+      const activeIdx = problems.findIndex(p => p.status === 'current');
+      if (activeIdx !== -1) {
+        setCurrentIndex(activeIdx);
+        setFeedback(problems[activeIdx].question);
+        setScreen('Practice');
+        return;
+      }
+    }
+
+    const result = drawLocalProblems({ subject, count: ROUND_TOTAL });
+    setProblems(result.problems);
+    saveToCache(result.problems);
+    setCurrentIndex(0);
+    setFeedback(result.problems[0].question);
+    setMascotEmotion('idle');
+    refreshProgress(subject);
+    if (result.cycleReset && result.resetNotice) {
+      onShowBanner(result.resetNotice);
+    }
+    setScreen('Practice');
+  };
+
+  const handleSummonAiPractice = async (subject: Subject = selectedSubject) => {
+    setSelectedSubject(subject);
+    setLoading(true);
+    setMascotEmotion('thinking');
+    setFeedback('露娜老師正在施展魔法，為雨晨量身打造 108 課綱新題目... ✨');
+    try {
+      const result = await summonAiProblems({ subject, count: ROUND_TOTAL });
+      setProblems(result.problems);
+      saveToCache(result.problems);
+      setCurrentIndex(0);
+      setFeedback(result.problems[0].question);
+      setMascotEmotion('happy');
+      refreshProgress(subject);
+      if (result.notice) {
+        onShowBanner(result.notice);
+      }
+      setScreen('Practice');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSelectOption = (optionText: string) => {
+    const imgData = textToImage(optionText);
+    handleNextProblem(imgData, optionText);
+  };
+
+  const handleNextProblem = (imageData: string, userChoice?: string) => {
+    const updated = [...problems];
+    updated[currentIndex].userImage = imageData;
+    updated[currentIndex].userChoice = userChoice;
+    updated[currentIndex].status = 'pending';
+
+    if (currentIndex < ROUND_TOTAL - 1) {
+      const nextIdx = currentIndex + 1;
+      updated[nextIdx].status = 'current';
+      setProblems(updated);
+      saveToCache(updated);
+      setCurrentIndex(nextIdx);
+      setFeedback(updated[nextIdx].question);
+      drawingBoardRef.current?.clear();
+    } else {
+      setProblems(updated);
+      saveToCache(updated);
+      handleSubmitAll(updated);
+    }
+  };
+
+  const handleSubmitAll = async (currentProblems: MathProblem[]) => {
+    setLoading(true);
+    setMascotEmotion('thinking');
+    setFeedback('正在把作業交給露娜老師批改中... ✨');
+    try {
+      const results = await checkBatchAnswers(currentProblems);
+      const graded = currentProblems.map((p, idx) => {
+        const res = results.find(r => r.qIndex === idx);
+        return {
+          ...p,
+          status: (res?.isCorrect ? 'correct' : 'incorrect') as MathProblem['status'],
+          aiFeedback: res?.feedback || p.explanation || (res?.isCorrect ? '太棒了！' : '加油喔！'),
+        };
+      });
+      setProblems(graded);
+      saveToCache(graded);
+      const totalRight = graded.filter(p => p.status === 'correct').length;
+      setCorrectCount(totalRight);
+
+      // 每答對 1 題獲得 20 點魔法能量 + 15 枚學院星星幣 + 20 點隨行精靈經驗
+      const earnedEnergy = totalRight * 20;
+      const earnedCoins = totalRight * 15;
+      const earnedPetExp = totalRight * 20;
+      setLastEarnedEnergy(earnedEnergy);
+      setLastEarnedCoins(earnedCoins);
+
+      const wrongItems = graded
+        .filter(p => p.status === 'incorrect')
+        .map(p => ({
+          questionId: p.id,
+          subject: p.subject,
+          topic: p.topic,
+          question: p.question,
+          answer: String(p.answer),
+          wrongChoice: p.userChoice,
+        }));
+
+      onCompleteRound({
+        earnedEnergy,
+        earnedCoins,
+        earnedPetExp,
+        wrongItems,
+      });
+
+      if (totalRight > 0) {
+        onShowBanner(
+          `🎉 答對 ${totalRight} 題！獲得 +${earnedEnergy} 魔法能量 ＆ +${earnedCoins} 學院星星幣 ✨`
+        );
+      }
+
+      setScreen('Review');
+      setMascotEmotion(totalRight === ROUND_TOTAL ? 'happy' : 'idle');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCorrection = async (imageData: string, chosenOption?: string) => {
+    if (correctionMode === null) return;
+    setMascotEmotion('thinking');
+    const targetProblem = problems[correctionMode];
+    const isCorrect = await checkSingleAnswer(imageData, targetProblem.answer, chosenOption);
+    if (isCorrect) {
+      const updated = [...problems];
+      updated[correctionMode].status = 'correct';
+      updated[correctionMode].userChoice = chosenOption;
+      updated[correctionMode].userImage = imageData;
+      updated[correctionMode].aiFeedback = `✨ 訂正成功！${targetProblem.explanation}`;
+      setProblems(updated);
+      saveToCache(updated);
+      setCorrectCount(updated.filter(p => p.status === 'correct').length);
+      setCorrectionMode(null);
+      setMascotEmotion('happy');
+
+      setLastEarnedEnergy(prev => prev + 20);
+      setLastEarnedCoins(prev => prev + 15);
+      onCorrectMistake({
+        questionId: targetProblem.id,
+        earnedEnergy: 20,
+        earnedCoins: 15,
+        earnedPetExp: 20,
+      });
+      onShowBanner('✨ 訂正成功！額外補給 +20 魔法能量 ＆ +15 學院星星幣！');
+    } else {
+      setMascotEmotion('wrong');
+      onShowBanner('💡 差一點點喔！再仔細想想看～');
+    }
+  };
+
+  const resetGame = () => {
+    localStorage.removeItem(CACHE_KEY);
+    setProblems([]);
+    setCurrentIndex(0);
+    setFeedback('');
+    setScreen('Home');
+    setMascotEmotion('idle');
+  };
+
+  const subjectCards: {
+    id: Subject;
+    label: string;
+    desc: string;
+    accentText: string;
+  }[] = [
+    {
+      id: 'mixed',
+      label: '綜合魔法挑戰',
+      desc: '國語 · 數學 · 英文 · 邏輯 四科隨機特訓',
+      accentText: 'text-purple-700',
+    },
+    {
+      id: 'chinese',
+      label: '國語魔法屋',
+      desc: '多音字 · 部首 · 造句 · 標點符號 · 閱讀',
+      accentText: 'text-rose-700',
+    },
+    {
+      id: 'math',
+      label: '數學星盤館',
+      desc: '九九乘法 · 三位數加減 · 時鐘 · 長度與分數',
+      accentText: 'text-sky-700',
+    },
+    {
+      id: 'english',
+      label: '英文精靈森林',
+      desc: 'Phonics 發音 · 生活單字 · 基礎問答句型',
+      accentText: 'text-amber-700',
+    },
+    {
+      id: 'logic',
+      label: '邏輯水晶塔',
+      desc: '數列找規律 · 圖形對稱旋轉 · 時間與常識',
+      accentText: 'text-emerald-700',
+    },
+  ];
+
+  // ==================== 1. 首頁 (Home) ====================
+  if (screen === 'Home') {
+    return (
+      <div className="z-10 w-full max-w-4xl mx-auto flex flex-col items-center space-y-3.5">
+        {/* 精簡版 3D 卡通頂部標題區 + 魔法能量 + 學院獎金(星星幣) + 輕量角色&精靈入口 */}
+        <header className="w-full flex flex-col items-center text-center space-y-1.5 pt-0.5">
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <div className="toy-badge-3d inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-pink-600 font-black text-xs">
+              <Award size={14} className="text-amber-500 shrink-0" />
+              <span>台灣 108 課綱 · 小二題庫</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={onOpenJewelryBox}
+              className="toy-badge-3d inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-purple-700 font-black text-xs cursor-pointer hover:scale-105 transition-transform"
+              title="前往首飾盒開啟 100 點抽獎箱"
+            >
+              <Gem size={14} className="text-pink-500 shrink-0" fill="currentColor" />
+              <span className="tabular-nums">能量：{magicEnergy} 點</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenCharacterModal}
+              className="toy-badge-3d inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-amber-800 font-black text-xs cursor-pointer hover:scale-105 transition-transform"
+              title="學院獎金可用於購買精靈島裝飾與服飾"
+            >
+              <Coins size={14} className="text-amber-500 shrink-0" />
+              <span className="tabular-nums">學院獎金：{coins} 幣</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenCharacterModal}
+              className="toy-card-3d inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sky-800 font-black text-xs cursor-pointer hover:scale-105 transition-transform"
+              title="開啟我的角色換裝與隨行精靈設定"
+            >
+              <span>{OUTFIT_EMOJI_MAP[playerProfile.outfit]}</span>
+              <span>{playerProfile.name}</span>
+              <span className="text-slate-300">·</span>
+              <span>{PET_EMOJI_MAP[companionPet.species]}</span>
+              <span>
+                {companionPet.name} (Lv.{companionPet.level} {companionPet.stageTitle})
+              </span>
+              <Shirt size={13} className="text-pink-500 ml-0.5" />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-center gap-3 pt-0.5">
+            <Mascot emotion={mascotEmotion} className="w-14 h-14 sm:w-16 sm:h-16 shrink-0" />
+            <div className="text-left">
+              <h1 className="toy-title-3d text-3xl sm:text-4xl font-black tracking-wide leading-tight">
+                雨晨魔法教室
+              </h1>
+              <p className="text-purple-700 font-black text-xs sm:text-sm mt-0.5">
+                點選科目卡片直接挑戰，累積能量抽庫洛米卡、賺取精靈島星星幣！🧚‍♀️
+              </p>
+            </div>
+          </div>
+        </header>
+
+        {/* 2. 3D 厚底按壓科目卡片網格（第一眼即可看到至少 4 張完整科目卡片，文字完整顯示不截斷） */}
+        <section className="w-full" aria-label="選擇修煉科目">
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+            {subjectCards.map((card, index) => {
+              const isSelected = selectedSubject === card.id;
+              const isFifthCard = index === 4;
+              return (
+                <button
+                  key={card.id}
+                  type="button"
+                  onClick={() => startLocalPractice(card.id, true)}
+                  className={`
+                    ${isSelected ? 'toy-card-3d-active' : 'toy-card-3d'}
+                    ${isFifthCard ? 'col-span-2 lg:col-span-1 max-w-md lg:max-w-none mx-auto w-full' : 'w-full'}
+                    rounded-[1.75rem] p-3.5 sm:p-4 flex flex-col sm:flex-row items-center sm:items-start text-center sm:text-left gap-2.5 sm:gap-3.5 cursor-pointer select-none focus:outline-none
+                  `}
+                >
+                  <Subject3DIcon subject={card.id} />
+
+                  <div className="flex-1 min-w-0 flex flex-col justify-center">
+                    <div className="flex items-center justify-center sm:justify-start gap-1.5 flex-wrap">
+                      <span
+                        className={`font-black text-base sm:text-lg leading-snug ${
+                          isSelected ? 'text-amber-900' : card.accentText
+                        }`}
+                      >
+                        {card.label}
+                      </span>
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-black bg-pink-100 text-pink-600">
+                        點我挑戰 ▶
+                      </span>
+                    </div>
+                    <p
+                      className={`text-xs sm:text-sm font-bold leading-relaxed mt-1 break-words ${
+                        isSelected ? 'text-amber-800' : 'text-slate-600'
+                      }`}
+                    >
+                      {card.desc}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 3. 本輪防重複修煉進度條 & 錯題紀錄摘要 */}
+        <div className="flex flex-wrap items-center justify-center gap-2.5">
+          <div className="toy-badge-3d rounded-2xl px-4 py-2 inline-flex items-center gap-2">
+            <Gem size={17} className="text-purple-600 shrink-0" />
+            <span className="text-xs sm:text-sm font-black text-slate-700">
+              本輪修煉進度（防重複題庫）：已挑戰{' '}
+              <span className="text-pink-600 text-base font-black tabular-nums">
+                {progressStats.answered}
+              </span>{' '}
+              / <span className="tabular-nums">{progressStats.total}</span> 題
+            </span>
+          </div>
+
+          {wrongQuestionsCount > 0 && (
+            <div className="toy-badge-3d rounded-2xl px-3.5 py-2 inline-flex items-center gap-1.5 text-xs sm:text-sm font-black text-rose-600">
+              <span>📖 待複習錯題本：{wrongQuestionsCount} 題</span>
+            </div>
+          )}
+        </div>
+
+        {/* 4. 雙軌出題 3D 厚底玩具大按鈕區 */}
+        <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4 pt-1">
+          <button
+            type="button"
+            onClick={() => startLocalPractice(selectedSubject, true)}
+            disabled={loading}
+            className="toy-btn-primary text-white px-5 py-4 rounded-[2rem] flex items-center justify-center gap-3.5 disabled:opacity-50 cursor-pointer select-none"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-white/25 border-2 border-white/60 flex items-center justify-center shrink-0 shadow-inner">
+              <Sparkles size={28} />
+            </div>
+            <div className="text-left">
+              <span className="font-black text-xl sm:text-2xl block leading-tight">開始魔法冒險</span>
+              <span className="font-bold text-white/95 text-xs sm:text-sm block mt-0.5">
+                108 課綱題庫 · 隨機抽 5 題（零延遲）
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSummonAiPractice(selectedSubject)}
+            disabled={loading}
+            className="toy-btn-amber text-white px-5 py-4 rounded-[2rem] flex items-center justify-center gap-3.5 disabled:opacity-50 cursor-pointer select-none"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-white/25 border-2 border-white/60 flex items-center justify-center shrink-0 shadow-inner">
+              <Wand2 size={28} />
+            </div>
+            <div className="text-left">
+              <span className="font-black text-xl sm:text-2xl block leading-tight">
+                ✨ 召喚 AI 魔法新題
+              </span>
+              <span className="font-bold text-white/95 text-xs sm:text-sm block mt-0.5">
+                露娜老師即時施法出 5 題新題
+              </span>
+            </div>
+          </button>
+        </div>
+
+        {problems.length > 0 && (
+          <div className="flex flex-wrap items-center justify-center gap-4 pt-1">
+            <button
+              type="button"
+              onClick={() => startLocalPractice(selectedSubject, false)}
+              className="toy-card-3d text-purple-700 px-5 py-2.5 rounded-full font-black text-sm flex items-center gap-2 cursor-pointer"
+            >
+              繼續上次未完成的第 {currentIndex + 1} 題
+            </button>
+            <button
+              type="button"
+              onClick={resetGame}
+              className="text-slate-500 hover:text-slate-700 underline font-bold text-sm flex items-center gap-1.5 cursor-pointer py-2"
+            >
+              <RefreshCw size={15} /> 放棄目前回合
+            </button>
+          </div>
+        )}
+
+        {loading && (
+          <div className="fixed inset-0 bg-white/85 backdrop-blur-sm z-50 flex flex-col items-center justify-center p-6 text-center">
+            <Mascot emotion="thinking" className="w-24 h-24 mb-3" />
+            <Loader2 className="animate-spin text-pink-500 mb-3" size={44} />
+            <p className="text-xl sm:text-2xl font-black text-pink-600">
+              {feedback || '正在召喚魔法題目...'}
+            </p>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ==================== 2. 批改與訂正頁 (Review) ====================
+  if (screen === 'Review') {
+    return (
+      <div className="w-full max-w-4xl mx-auto flex flex-col space-y-4">
+        {correctCount === ROUND_TOTAL && <Confetti />}
+
+        <div className="flex flex-wrap justify-between items-center gap-3">
+          <div className="flex items-center gap-3">
+            <Mascot
+              emotion={correctCount === ROUND_TOTAL ? 'happy' : 'idle'}
+              className="w-14 h-14 shrink-0"
+            />
+            <div>
+              <h2 className="toy-title-3d text-2xl sm:text-3xl font-black flex items-center gap-2">
+                <ClipboardCheck size={30} className="text-pink-600" /> 魔法批改完成！
+              </h2>
+              <p className="text-xs sm:text-sm font-black text-purple-700">
+                本回獲得 +{lastEarnedEnergy} 能量 ＆ +{lastEarnedCoins} 星星幣（隨行精靈 {companionPet.name} Lv.{companionPet.level}）✨
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="toy-badge-3d px-4 py-2 rounded-full font-black text-base sm:text-lg text-pink-600 tabular-nums">
+              得分：{correctCount * 20} 分
+            </div>
+            <button
+              type="button"
+              onClick={onOpenJewelryBox}
+              className="toy-btn-amber text-white px-4 py-2 rounded-full font-black text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer"
+            >
+              <Gift size={16} /> 去首飾盒抽獎
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-3.5">
+          {problems.map((p, idx) => {
+            const badgeStyle = SUBJECT_BADGE_STYLES[p.subject] || SUBJECT_BADGE_STYLES.math;
+            return (
+              <div
+                key={p.id || idx}
+                className={`toy-card-3d rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row gap-4 items-start sm:items-center ${
+                  p.status === 'correct' ? 'border-emerald-300' : 'border-rose-300'
+                }`}
+              >
+                <div className="w-14 h-14 bg-amber-50 rounded-2xl overflow-hidden border-2 border-purple-200 flex-shrink-0 flex items-center justify-center shadow-inner">
+                  {p.userImage ? (
+                    <img src={p.userImage} alt="作答紀錄" className="w-full h-full object-cover" />
+                  ) : (
+                    <span className="font-black text-purple-600 text-center text-xs px-1">
+                      {p.userChoice}
+                    </span>
+                  )}
+                </div>
+                <div className="flex-1 space-y-1.5 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span
+                      className={`inline-flex items-center gap-1 px-3 py-0.5 rounded-full text-xs font-black border ${badgeStyle.bg} ${badgeStyle.text} ${badgeStyle.border}`}
+                    >
+                      {getTopicBadgeLabel(p)}
+                    </span>
+                    {p.isAiGenerated && (
+                      <span className="bg-amber-100 text-amber-700 border border-amber-300 text-xs font-black px-2.5 py-0.5 rounded-full">
+                        ✨ AI 魔法題
+                      </span>
+                    )}
+                    {p.userChoice && (
+                      <span className="text-xs font-bold text-slate-500">
+                        雨晨選擇：「{p.userChoice}」
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-base sm:text-lg font-black text-slate-800 leading-snug break-words">
+                    {p.question}
+                  </p>
+                  <p
+                    className={`text-sm font-bold leading-relaxed break-words ${
+                      p.status === 'correct' ? 'text-emerald-700' : 'text-rose-600'
+                    }`}
+                  >
+                    {p.aiFeedback || p.explanation}
+                  </p>
+                </div>
+                {p.status === 'correct' ? (
+                  <div className="flex items-center gap-1.5 text-emerald-600 font-black text-sm shrink-0 self-end sm:self-center">
+                    <CheckCircle2 size={32} className="text-emerald-500" />
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCorrectionMode(idx);
+                      setFeedback(p.question);
+                    }}
+                    className="toy-btn-primary text-white px-5 py-2.5 rounded-2xl text-sm sm:text-base font-black flex-shrink-0 cursor-pointer self-end sm:self-center"
+                  >
+                    魔法訂正 (+20點/+15幣)
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-3">
+          <button
+            type="button"
+            onClick={() => startLocalPractice(selectedSubject, true)}
+            className="toy-btn-primary text-white py-3.5 px-5 rounded-full text-base sm:text-lg font-black flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Sparkles size={20} /> 再抽 5 題新挑戰
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSummonAiPractice(selectedSubject)}
+            className="toy-btn-amber text-white py-3.5 px-5 rounded-full text-base sm:text-lg font-black flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Wand2 size={20} /> ✨ 召喚 AI 魔法新題
+          </button>
+          <button
+            type="button"
+            onClick={resetGame}
+            className="toy-card-3d text-pink-600 py-3.5 px-5 rounded-full text-base sm:text-lg font-black flex items-center justify-center cursor-pointer"
+          >
+            回到挑戰首頁
+          </button>
+        </div>
+
+        {correctionMode !== null && (
+          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 p-4 sm:p-6 flex flex-col overflow-y-auto">
+            <div className="toy-card-3d rounded-[2.5rem] p-5 sm:p-6 flex-1 flex flex-col max-w-4xl w-full mx-auto my-auto">
+              <div className="flex justify-between items-center mb-3 gap-2 flex-wrap">
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <h3 className="text-lg sm:text-xl font-black text-purple-700 flex items-center gap-2">
+                    <AlertCircle /> 魔法訂正時間
+                  </h3>
+                  <span className="px-3.5 py-1 rounded-full text-xs sm:text-sm font-black bg-purple-100 text-purple-700 border border-purple-300">
+                    {getTopicBadgeLabel(problems[correctionMode])}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCorrectionMode(null)}
+                  className="w-10 h-10 rounded-full bg-slate-100 text-slate-600 font-black text-2xl flex items-center justify-center hover:bg-slate-200 cursor-pointer"
+                >
+                  ×
+                </button>
+              </div>
+              <div className="flex items-center justify-center gap-4 mb-5 bg-purple-50/90 p-4 rounded-3xl border-2 border-purple-200">
+                <p className="text-lg sm:text-2xl font-black text-center text-slate-800 leading-relaxed break-words">
+                  {problems[correctionMode].question}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => speak(problems[correctionMode].question)}
+                  disabled={isSpeaking}
+                  className={`p-3 rounded-full transition-all flex-shrink-0 cursor-pointer ${
+                    isSpeaking
+                      ? 'bg-purple-200 text-purple-500 animate-pulse'
+                      : 'bg-white text-purple-600 shadow-sm hover:scale-110'
+                  }`}
+                >
+                  <Volume2 size={24} />
+                </button>
+              </div>
+              <div className="flex-1">
+                {problems[correctionMode]?.type === 'choice' && problems[correctionMode]?.options ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    {problems[correctionMode].options.map((option, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => handleCorrection(textToImage(option), option)}
+                        className="toy-option-3d rounded-[1.75rem] flex items-center justify-center p-4 sm:p-5 group cursor-pointer"
+                      >
+                        <span className="text-lg sm:text-xl font-black text-slate-800 group-hover:text-purple-700 break-words">
+                          {option}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <DrawingBoard
+                    ref={drawingBoardRef}
+                    isChecking={loading}
+                    onConfirm={img => handleCorrection(img)}
+                    onClear={() => {}}
+                  />
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ==================== 3. 練習作答頁 (Practice) ====================
+  const currentProblem = problems[currentIndex];
+  const currentBadgeStyle =
+    SUBJECT_BADGE_STYLES[currentProblem?.subject || 'math'] || SUBJECT_BADGE_STYLES.math;
+
+  return (
+    <div className="w-full max-w-4xl mx-auto flex flex-col gap-4 z-10">
+      <div className="toy-card-3d rounded-3xl flex flex-wrap items-center justify-between px-4 py-2.5 gap-2">
+        <button
+          type="button"
+          onClick={() => setScreen('Home')}
+          className="px-3 py-1.5 rounded-2xl bg-slate-100 hover:bg-pink-100 text-slate-700 hover:text-pink-600 flex items-center gap-1 font-black text-sm cursor-pointer transition-colors"
+        >
+          <ChevronLeft size={20} />
+          <span>挑戰首頁</span>
+        </button>
+
+        <div
+          className={`px-3.5 py-1 rounded-full border-2 font-black text-xs sm:text-sm flex items-center gap-1.5 shadow-xs ${currentBadgeStyle.bg} ${currentBadgeStyle.text} ${currentBadgeStyle.border}`}
+        >
+          <Sparkles size={15} />
+          <span>{getTopicBadgeLabel(currentProblem)}</span>
+        </div>
+
+        <div className="flex-1 max-w-xs hidden md:block px-2">
+          <div className="h-3.5 bg-slate-100 rounded-full overflow-hidden border border-pink-200 p-0.5">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-pink-400 to-purple-500 transition-all duration-500"
+              style={{ width: `${((currentIndex + 1) / ROUND_TOTAL) * 100}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => handleSummonAiPractice(selectedSubject)}
+            disabled={loading}
+            className="toy-btn-amber text-white px-3.5 py-1.5 rounded-full font-black text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            title="呼叫 Gemini AI 生成 5 題魔法新題"
+          >
+            <Wand2 size={15} />
+            <span>✨ 召喚 AI 魔法新題</span>
+          </button>
+
+          <div className="toy-badge-3d px-3 py-1 rounded-full flex items-center gap-1.5">
+            <Gem className="text-amber-500" fill="currentColor" size={16} />
+            <span className="font-black text-pink-700 text-xs sm:text-sm tabular-nums">
+              {currentIndex + 1} / {ROUND_TOTAL}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-col sm:flex-row items-center gap-3.5">
+        <Mascot emotion={mascotEmotion} className="w-20 h-20 sm:w-24 sm:h-24 flex-shrink-0" />
+        <div className="w-full flex-1 toy-card-3d rounded-[2rem] p-4 sm:p-6 flex flex-col justify-center gap-2.5">
+          <div className="flex items-center justify-center sm:justify-start gap-2 flex-wrap">
+            <span
+              className={`px-3.5 py-0.5 rounded-full text-xs sm:text-sm font-black border ${currentBadgeStyle.bg} ${currentBadgeStyle.text} ${currentBadgeStyle.border}`}
+            >
+              {getTopicBadgeLabel(currentProblem)}
+            </span>
+            {currentProblem?.isAiGenerated && (
+              <span className="bg-amber-100 text-amber-700 border border-amber-300 text-xs font-black px-2.5 py-0.5 rounded-full">
+                ✨ AI 魔法新題
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-3">
+            <p className="flex-1 text-lg sm:text-2xl font-black text-slate-800 text-center sm:text-left leading-relaxed break-words">
+              {feedback}
+            </p>
+            <button
+              type="button"
+              onClick={() => speak(feedback)}
+              disabled={isSpeaking}
+              className={`p-3 rounded-2xl border-2 transition-all flex-shrink-0 cursor-pointer ${
+                isSpeaking
+                  ? 'bg-pink-100 border-pink-300 text-pink-500 animate-pulse'
+                  : 'bg-pink-50 border-pink-200 text-pink-600 hover:scale-105'
+              }`}
+              title="朗讀題目"
+            >
+              <Volume2 size={24} />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="toy-card-3d rounded-[2.25rem] p-4 sm:p-6">
+        {loading ? (
+          <div className="py-12 flex flex-col items-center justify-center gap-4 text-center">
+            <Loader2 className="animate-spin text-purple-500" size={56} />
+            <p className="text-xl sm:text-2xl font-black text-purple-600">{feedback}</p>
+          </div>
+        ) : (
+          <>
+            {currentProblem?.type === 'choice' && currentProblem?.options ? (
+              <div className="flex flex-col gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+                  {currentProblem.options.map((option, i) => {
+                    const optionLabels = ['A', 'B', 'C', 'D'];
+                    const badgeColors = [
+                      'bg-pink-500 text-white',
+                      'bg-sky-500 text-white',
+                      'bg-amber-500 text-white',
+                      'bg-purple-500 text-white',
+                    ];
+                    return (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => handleSelectOption(option)}
+                        className="toy-option-3d rounded-[1.75rem] flex items-center gap-3.5 px-5 py-4 group cursor-pointer text-left select-none"
+                      >
+                        <span
+                          className={`w-11 h-11 rounded-2xl ${
+                            badgeColors[i % 4]
+                          } font-black text-xl flex items-center justify-center flex-shrink-0 shadow-sm border-2 border-white`}
+                        >
+                          {optionLabels[i] || i + 1}
+                        </span>
+                        <span className="text-lg sm:text-2xl font-black text-slate-800 group-hover:text-purple-700 leading-snug break-words">
+                          {option}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-center text-slate-500 font-bold text-xs sm:text-sm pt-1">
+                  ✨ 每答對 1 題可同時獲得 +20 點魔法能量 ＆ +15 枚精靈島星星幣 ✨
+                </p>
+              </div>
+            ) : (
+              <div className="h-80">
+                <DrawingBoard
+                  ref={drawingBoardRef}
+                  isChecking={loading}
+                  onConfirm={img => handleNextProblem(img)}
+                  onClear={() => {}}
+                />
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default ClassroomQuizEngine;

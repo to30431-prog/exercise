@@ -6,8 +6,8 @@ import { GoogleGenAI, Type, Modality } from "@google/genai";
 const app = express();
 const PORT = 3000;
 
-// Parse JSON with larger limit for base64 canvas images
-app.use(express.json({ limit: '10mb' }));
+// Parse JSON with larger limit for base64 canvas images and batch photo uploads
+app.use(express.json({ limit: '15mb' }));
 
 // Helper to retry API requests if standard rate limits apply
 const withRetry = async <T>(fn: () => Promise<T>, retries = 2, delay = 1500): Promise<T> => {
@@ -124,6 +124,75 @@ app.post("/api/generate-problems", async (req, res) => {
   } catch (error: any) {
     console.error("Generate problems error:", error);
     res.status(500).json({ error: error.message || "Failed to generate problems" });
+  }
+});
+
+// 魔法鑑定師 API：鑑定雨晨的畫作、手寫字、卡片或照片並給予星星評級與鼓勵魔法點數
+app.post("/api/appraise-item", async (req, res) => {
+  const { base64Image, title, category } = req.body;
+  if (!base64Image) {
+    return res.status(400).json({ error: "Missing base64Image" });
+  }
+
+  const ai = new GoogleGenAI({
+    apiKey: process.env.GEMINI_API_KEY,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      }
+    }
+  });
+
+  const imageData = base64Image.includes(',') ? base64Image.split(',')[1] : base64Image;
+
+  try {
+    const appraisal = await withRetry(async () => {
+      const response = await ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: {
+          parts: [
+            { inlineData: { mimeType: "image/png", data: imageData } },
+            {
+              text: `你是「雨晨魔法教室」的皇家魔法鑑定師露娜！7歲小二女孩雨晨拿了一件寶物來鑑定（類別：${category || '魔法創作'}，名稱：${title || '神秘作品'}）。
+請仔細觀察圖片，給予超有儀式感、溫暖且充滿稱讚的魔法鑑定報告（繁體中文）：
+1. itemTitle: 為這個作品取一個閃亮的魔法稱號（例如：「星光彩虹獨角獸之畫」、「傳說級庫洛米闇黑徽章」）
+2. rarity: 鑑定等級，必須為 "SSR 傳說神話級"、"SR 璀璨星光級" 或 "R 皇家魔法級"
+3. score: 90 到 100 之間的魔法分數
+4. bonusPoints: 獎勵的魔法能量點數（20 到 50 之間）
+5. comment: 50字以內，具體誇獎圖片裡的顏色、線條、可愛細節或創意，讓雨晨超有成就感！`
+            }
+          ]
+        },
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              itemTitle: { type: Type.STRING },
+              rarity: { type: Type.STRING },
+              score: { type: Type.NUMBER },
+              bonusPoints: { type: Type.NUMBER },
+              comment: { type: Type.STRING }
+            },
+            required: ['itemTitle', 'rarity', 'score', 'bonusPoints', 'comment']
+          }
+        }
+      });
+      return extractJson(response.text || "{}");
+    });
+
+    res.json({ appraisal });
+  } catch (error: any) {
+    console.warn("Appraise item API fallback used:", error);
+    res.json({
+      appraisal: {
+        itemTitle: title ? `✨ 皇家璀璨・${title}` : "✨ 星光奇蹟魔法秘寶",
+        rarity: "SSR 傳說神話級",
+        score: 98,
+        bonusPoints: 30,
+        comment: "哇！露娜老師感受到滿滿的魔法能量！色彩和線條都超級有創意，真是一件獨一無二的傳說級寶物！💖"
+      }
+    });
   }
 });
 

@@ -1,7 +1,293 @@
-import { MathProblem, ExerciseConfig, BatchResult, Subject, Grade2Question } from "../types";
+import { MathProblem, ExerciseConfig, BatchResult, Subject, Grade2Question, GachaCard, RewardCardItem, SavedArtwork } from "../types";
 import { GRADE2_QUESTIONS } from "../src/data/grade2Questions";
 
 export const ANSWERED_IDS_KEY = 'yuchen_answered_ids';
+export const MAGIC_ENERGY_KEY = 'yuchen_magic_energy';
+export const GACHA_CARDS_KEY = 'yuchen_gacha_cards_v1';
+export const REWARD_CARDS_KEY = 'yuchen_reward_cards_v1';
+export const CUSTOM_QUESTIONS_KEY = 'yuchen_custom_questions_v1';
+export const SAVED_ARTWORKS_KEY = 'yuchen_saved_artworks_v1';
+
+// 預設庫洛米與魔法首飾抽獎卡片庫（已審核通過，並支援家長後台新增/批次上傳照片與審核開關）
+export const DEFAULT_GACHA_CARDS: GachaCard[] = [
+  {
+    id: 'kuromi_001',
+    title: '庫洛米・甜酷闇黑女王',
+    series: 'kuromi',
+    rarity: 'SSR',
+    emoji: '😈',
+    description: '戴著粉紅骷髏頭巾的庫洛米，擁有最閃耀的甜酷魔法能量！',
+    approved: true,
+    unlocked: true,
+    unlockedCount: 1,
+    unlockedAt: '初始魔法禮盒'
+  },
+  {
+    id: 'kuromi_002',
+    title: '庫洛米 & 巴庫・星空飛行',
+    series: 'kuromi',
+    rarity: 'SSR',
+    emoji: '🦄',
+    description: '庫洛米騎著最忠實的好夥伴巴庫，在紫羅蘭夜空中散播歡樂！',
+    approved: true,
+    unlocked: false,
+    unlockedCount: 0
+  },
+  {
+    id: 'kuromi_003',
+    title: '庫洛米・草莓下午茶派對',
+    series: 'kuromi',
+    rarity: 'SR',
+    emoji: '🍓',
+    description: '最喜歡寫日記和吃草莓蛋糕的庫洛米，少女心滿滿的限定卡！',
+    approved: true,
+    unlocked: false,
+    unlockedCount: 0
+  },
+  {
+    id: 'kuromi_004',
+    title: '庫洛米・紫晶魔法音符',
+    series: 'kuromi',
+    rarity: 'SR',
+    emoji: '🎵',
+    description: '彈奏搖滾又可愛的魔法樂章，讓每天寫功課都充滿活力！',
+    approved: true,
+    unlocked: false,
+    unlockedCount: 0
+  },
+  {
+    id: 'kuromi_005',
+    title: '庫洛米・黑色蝴蝶結披風',
+    series: 'kuromi',
+    rarity: 'R',
+    emoji: '🎀',
+    description: '帥氣又俏皮的蝴蝶結魔法披風，守護雨晨的每一次挑戰！',
+    approved: true,
+    unlocked: true,
+    unlockedCount: 1,
+    unlockedAt: '初始魔法禮盒'
+  },
+  {
+    id: 'jewelry_001',
+    title: '星光粉鑽皇冠戒指',
+    series: 'jewelry',
+    rarity: 'SSR',
+    emoji: '💍',
+    description: '只有完成小二魔法修煉的小公主才能佩戴的傳說粉鑽皇冠戒！',
+    approved: true,
+    unlocked: true,
+    unlockedCount: 1,
+    unlockedAt: '初始魔法禮盒'
+  },
+  {
+    id: 'jewelry_002',
+    title: '月光紫水晶蝴蝶項鍊',
+    series: 'jewelry',
+    rarity: 'SR',
+    emoji: '📿',
+    description: '在月光下會閃閃發亮的紫水晶項鍊，帶來滿滿的智慧祝福。',
+    approved: true,
+    unlocked: false,
+    unlockedCount: 0
+  },
+  {
+    id: 'jewelry_003',
+    title: '彩虹獨角獸琉璃手鍊',
+    series: 'jewelry',
+    rarity: 'SR',
+    emoji: '💎',
+    description: '串滿七彩琉璃珠寶的魔法手鍊，每一顆都代表雨晨的努力！',
+    approved: true,
+    unlocked: false,
+    unlockedCount: 0
+  },
+  {
+    id: 'jewelry_004',
+    title: '櫻花珍珠魔法耳夾',
+    series: 'jewelry',
+    rarity: 'R',
+    emoji: '🌸',
+    description: '粉嫩櫻花搭配圓潤小珍珠，戴上後心情就像春天一樣溫暖！',
+    approved: true,
+    unlocked: false,
+    unlockedCount: 0
+  },
+  {
+    id: 'magic_001',
+    title: '露娜老師的皇家星盤徽章',
+    series: 'magic',
+    rarity: 'SSR',
+    emoji: '🌟',
+    description: '象徵精通 108 課綱四大領域的最高榮譽黃金星盤徽章！',
+    approved: true,
+    unlocked: false,
+    unlockedCount: 0
+  }
+];
+
+// 預設獎勵卡（可在首飾盒兌換或檢視，並在家長後台勾選核銷）
+export const DEFAULT_REWARD_CARDS: RewardCardItem[] = [
+  {
+    id: 'reward_001',
+    title: '看一集喜歡的卡通（30分鐘）',
+    emoji: '📺',
+    costPoints: 100,
+    unlockedCount: 1,
+    redeemedCount: 0,
+    pendingRedeem: true
+  },
+  {
+    id: 'reward_002',
+    title: '挑選一個美味布丁或小點心',
+    emoji: '🍮',
+    costPoints: 100,
+    unlockedCount: 1,
+    redeemedCount: 1,
+    pendingRedeem: false
+  },
+  {
+    id: 'reward_003',
+    title: '週末去公園或遊樂園玩耍',
+    emoji: '🎡',
+    costPoints: 200,
+    unlockedCount: 0,
+    redeemedCount: 0,
+    pendingRedeem: false
+  },
+  {
+    id: 'reward_004',
+    title: '挑選一張喜歡的庫洛米貼紙/文具',
+    emoji: '🎀',
+    costPoints: 150,
+    unlockedCount: 1,
+    redeemedCount: 0,
+    pendingRedeem: true
+  },
+  {
+    id: 'reward_005',
+    title: '睡前爸媽多講一個魔法故事',
+    emoji: '📖',
+    costPoints: 80,
+    unlockedCount: 0,
+    redeemedCount: 0,
+    pendingRedeem: false
+  }
+];
+
+// 魔法能量點數讀寫（預設給雨晨 240 點魔法能量，可直接體驗 100 點開啟抽獎箱）
+export const getMagicEnergy = (): number => {
+  try {
+    const raw = localStorage.getItem(MAGIC_ENERGY_KEY);
+    if (raw === null) {
+      localStorage.setItem(MAGIC_ENERGY_KEY, '240');
+      return 240;
+    }
+    const parsed = parseInt(raw, 10);
+    return isNaN(parsed) ? 240 : parsed;
+  } catch {
+    return 240;
+  }
+};
+
+export const setMagicEnergy = (points: number): number => {
+  const safePoints = Math.max(0, Math.round(points));
+  try {
+    localStorage.setItem(MAGIC_ENERGY_KEY, String(safePoints));
+  } catch (e) {
+    console.error("Failed to save magic energy:", e);
+  }
+  return safePoints;
+};
+
+// 讀取與儲存庫洛米/首飾抽獎卡片庫
+export const getGachaCards = (): GachaCard[] => {
+  try {
+    const raw = localStorage.getItem(GACHA_CARDS_KEY);
+    if (!raw) {
+      localStorage.setItem(GACHA_CARDS_KEY, JSON.stringify(DEFAULT_GACHA_CARDS));
+      return DEFAULT_GACHA_CARDS;
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_GACHA_CARDS;
+  } catch {
+    return DEFAULT_GACHA_CARDS;
+  }
+};
+
+export const saveGachaCards = (cards: GachaCard[]): void => {
+  try {
+    localStorage.setItem(GACHA_CARDS_KEY, JSON.stringify(cards));
+  } catch (e) {
+    console.error("Failed to save gacha cards:", e);
+  }
+};
+
+// 讀取與儲存獎勵卡
+export const getRewardCards = (): RewardCardItem[] => {
+  try {
+    const raw = localStorage.getItem(REWARD_CARDS_KEY);
+    if (!raw) {
+      localStorage.setItem(REWARD_CARDS_KEY, JSON.stringify(DEFAULT_REWARD_CARDS));
+      return DEFAULT_REWARD_CARDS;
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_REWARD_CARDS;
+  } catch {
+    return DEFAULT_REWARD_CARDS;
+  }
+};
+
+export const saveRewardCards = (rewards: RewardCardItem[]): void => {
+  try {
+    localStorage.setItem(REWARD_CARDS_KEY, JSON.stringify(rewards));
+  } catch (e) {
+    console.error("Failed to save reward cards:", e);
+  }
+};
+
+// 讀取與儲存畫布作品集
+export const getSavedArtworks = (): SavedArtwork[] => {
+  try {
+    const raw = localStorage.getItem(SAVED_ARTWORKS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+export const saveArtworks = (artworks: SavedArtwork[]): void => {
+  try {
+    localStorage.setItem(SAVED_ARTWORKS_KEY, JSON.stringify(artworks));
+  } catch (e) {
+    console.error("Failed to save artworks:", e);
+  }
+};
+
+// 讀取與儲存家長自訂題庫（與內建 100 題合併）
+export const getCustomQuestions = (): Grade2Question[] => {
+  try {
+    const raw = localStorage.getItem(CUSTOM_QUESTIONS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+export const saveCustomQuestions = (questions: Grade2Question[]): void => {
+  try {
+    localStorage.setItem(CUSTOM_QUESTIONS_KEY, JSON.stringify(questions));
+  } catch (e) {
+    console.error("Failed to save custom questions:", e);
+  }
+};
+
+export const getAllGrade2Questions = (): Grade2Question[] => {
+  return [...getCustomQuestions(), ...GRADE2_QUESTIONS];
+};
 
 // 隨機洗牌輔助函數 (Fisher-Yates)
 function shuffleArray<T>(array: T[]): T[] {
@@ -30,7 +316,6 @@ export const recordAnsweredIds = (ids: string[]): void => {
   try {
     const existing = new Set(getAnsweredIds());
     ids.forEach(id => {
-      // 只記錄本地題庫的 ID（避免無限膨脹）或全部記錄皆可
       if (id) existing.add(id);
     });
     localStorage.setItem(ANSWERED_IDS_KEY, JSON.stringify(Array.from(existing)));
@@ -42,9 +327,10 @@ export const recordAnsweredIds = (ids: string[]): void => {
 // 取得各科目的進度統計
 export const getSubjectProgress = (subject: Subject): { answered: number; total: number } => {
   const answeredSet = new Set(getAnsweredIds());
+  const allQuestions = getAllGrade2Questions();
   const pool = subject === 'mixed'
-    ? GRADE2_QUESTIONS
-    : GRADE2_QUESTIONS.filter(q => q.subject === subject);
+    ? allQuestions
+    : allQuestions.filter(q => q.subject === subject);
   const answeredCount = pool.filter(q => answeredSet.has(q.id)).length;
   return { answered: answeredCount, total: pool.length };
 };
@@ -58,9 +344,10 @@ export interface DrawLocalResult {
 // 軌道一：從本地 108 課綱小二題庫抽取 5 題（嚴格防重複 + 刷完一輪自動重置輪迴）
 export const drawLocalProblems = (config: ExerciseConfig): DrawLocalResult => {
   const count = config.count || 5;
+  const allQuestions = getAllGrade2Questions();
   const pool: Grade2Question[] = config.subject === 'mixed'
-    ? GRADE2_QUESTIONS
-    : GRADE2_QUESTIONS.filter(q => q.subject === config.subject);
+    ? allQuestions
+    : allQuestions.filter(q => q.subject === config.subject);
 
   const answeredIds = getAnsweredIds();
   const answeredSet = new Set(answeredIds);
@@ -69,7 +356,6 @@ export const drawLocalProblems = (config: ExerciseConfig): DrawLocalResult => {
   let cycleReset = false;
   let resetNotice: string | undefined;
 
-  // 若該科（或全部）未答題目不足 5 題（代表刷完一輪），自動重置該科紀錄並開啟新輪迴
   if (unansweredPool.length < count) {
     cycleReset = true;
     resetNotice = '🎉 恭喜完成一輪修煉，開啟新輪迴！';
@@ -82,7 +368,6 @@ export const drawLocalProblems = (config: ExerciseConfig): DrawLocalResult => {
       console.error("Failed to reset subject ids:", e);
     }
 
-    // 優先把上一輪最後剩下的幾題納入，再從重置後的題庫補足 5 題
     const leftoverIds = new Set(unansweredPool.map(q => q.id));
     const freshPool = shuffleArray(pool.filter(q => !leftoverIds.has(q.id)));
     unansweredPool = [...shuffleArray(unansweredPool), ...freshPool];
@@ -91,8 +376,6 @@ export const drawLocalProblems = (config: ExerciseConfig): DrawLocalResult => {
   }
 
   const selected = unansweredPool.slice(0, count);
-
-  // 立即將抽出的題目 ID 寫入 yuchen_answered_ids，確保每次抽題嚴格不重複
   recordAnsweredIds(selected.map(q => q.id));
 
   const problems: MathProblem[] = selected.map((q, idx) => ({
@@ -100,7 +383,7 @@ export const drawLocalProblems = (config: ExerciseConfig): DrawLocalResult => {
     subject: q.subject,
     topic: q.topic,
     question: q.question,
-    options: shuffleArray([...q.options]), // 隨機打亂 4 個選項順序，防止背位置
+    options: shuffleArray([...q.options]),
     answer: q.answer,
     explanation: q.explanation,
     type: 'choice',
@@ -117,7 +400,7 @@ export interface SummonAiResult {
   notice?: string;
 }
 
-// 軌道二：召喚 AI 魔法新題（若 API 額度用盡或失敗，自動平滑切換回本地題庫並顯示友善提示，絕不報錯卡死）
+// 軌道二：召喚 AI 魔法新題
 export const summonAiProblems = async (config: ExerciseConfig): Promise<SummonAiResult> => {
   try {
     const response = await fetch("/api/generate-problems", {
@@ -163,12 +446,10 @@ export const summonAiProblems = async (config: ExerciseConfig): Promise<SummonAi
   }
 };
 
-// 保留相容的 generateProblems 介面（預設使用本地題庫零延遲出題）
 export const generateProblems = async (config: ExerciseConfig): Promise<MathProblem[]> => {
   return drawLocalProblems(config).problems;
 };
 
-// 批改整批答案：若為選擇題（本地或 AI 結構化題庫），直接零延遲本地精準批改並提供溫柔解析，絕不因 API 配額卡死
 export const checkBatchAnswers = async (problems: MathProblem[]): Promise<BatchResult[]> => {
   const allChoice = problems.every(p => p.type === 'choice' && p.userChoice !== undefined);
   if (allChoice) {
@@ -199,7 +480,6 @@ export const checkBatchAnswers = async (problems: MathProblem[]): Promise<BatchR
     const data = await response.json();
     return data.results;
   } catch (err) {
-    // 容錯保底：若為手寫或混合且 API 失敗，根據 userChoice 與 explanation 回傳結果
     return problems.map((p, idx) => {
       const isCorrect = p.userChoice ? String(p.userChoice).trim() === String(p.answer).trim() : true;
       return {
@@ -240,6 +520,43 @@ export const checkSingleAnswer = async (
   }
 };
 
+export interface AppraisalReport {
+  itemTitle: string;
+  rarity: string;
+  score: number;
+  bonusPoints: number;
+  comment: string;
+}
+
+export const appraiseMagicItem = async (
+  base64Image: string,
+  title: string,
+  category: string
+): Promise<AppraisalReport> => {
+  try {
+    const response = await fetch("/api/appraise-item", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ base64Image, title, category }),
+    });
+    if (!response.ok) {
+      throw new Error("Appraise API failed");
+    }
+    const data = await response.json();
+    return data.appraisal;
+  } catch {
+    return {
+      itemTitle: title ? `✨ 皇家璀璨・${title}` : "✨ 星光奇蹟魔法秘寶",
+      rarity: "SSR 傳說神話級",
+      score: 98,
+      bonusPoints: 30,
+      comment: "哇！露娜老師感受到滿滿的魔法能量！色彩和線條都超級有創意，真是一件獨一無二的傳說級寶物！💖"
+    };
+  }
+};
+
 export const textToSpeech = async (text: string): Promise<string | null> => {
   try {
     const response = await fetch("/api/text-to-speech", {
@@ -260,30 +577,26 @@ export const textToSpeech = async (text: string): Promise<string | null> => {
       const wavHeader = new ArrayBuffer(44);
       const view = new DataView(wavHeader);
       
-      // RIFF chunk
-      view.setUint32(0, 0x52494646, false); // "RIFF"
+      view.setUint32(0, 0x52494646, false);
       view.setUint32(4, 36 + pcmData.length, true);
-      view.setUint32(8, 0x57415645, false); // "WAVE"
+      view.setUint32(8, 0x57415645, false);
       
-      // fmt chunk
-      view.setUint32(12, 0x666d7420, false); // "fmt "
-      view.setUint32(16, 16, true); // chunk size
-      view.setUint16(20, 1, true); // PCM
-      view.setUint16(22, 1, true); // Mono
-      view.setUint32(24, 24000, true); // Sample rate
-      view.setUint32(28, 24000 * 2, true); // Byte rate
-      view.setUint16(32, 2, true); // Block align
-      view.setUint16(34, 16, true); // Bits per sample
+      view.setUint32(12, 0x666d7420, false);
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, 24000, true);
+      view.setUint32(28, 24000 * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
       
-      // data chunk
-      view.setUint32(36, 0x64617461, false); // "data"
+      view.setUint32(36, 0x64617461, false);
       view.setUint32(40, pcmData.length, true);
       
       const wavBlob = new Blob([wavHeader, pcmData], { type: 'audio/wav' });
       return URL.createObjectURL(wavBlob);
     }
   } catch (error) {
-    // 靜默退回瀏覽器內建語音合成 Web Speech API
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
