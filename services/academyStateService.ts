@@ -18,6 +18,7 @@ import {
   REWARD_CARDS_KEY,
   CUSTOM_QUESTIONS_KEY,
   SAVED_ARTWORKS_KEY,
+  getQuizRound,
 } from './geminiService';
 
 export const MAGIC_ACADEMY_STATE_KEY = 'magicAcademyState';
@@ -205,6 +206,8 @@ export const upsertWrongQuestions = (
   currentWrongList.forEach(item => map.set(item.questionId, item));
 
   const nowStr = new Date().toLocaleDateString('zh-TW', { month: 'short', day: 'numeric' });
+  const nowMs = Date.now();
+  const currentRound = getQuizRound();
   newWrongs.forEach(w => {
     const existing = map.get(w.questionId);
     if (existing) {
@@ -213,12 +216,16 @@ export const upsertWrongQuestions = (
         wrongChoice: w.wrongChoice || existing.wrongChoice,
         wrongCount: existing.wrongCount + 1,
         lastWrongAt: nowStr,
+        lastWrongAtMs: nowMs,
+        lastWrongRound: currentRound,
       });
     } else {
       map.set(w.questionId, {
         ...w,
         wrongCount: 1,
         lastWrongAt: nowStr,
+        lastWrongAtMs: nowMs,
+        lastWrongRound: currentRound,
       });
     }
   });

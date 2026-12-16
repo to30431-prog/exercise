@@ -61,7 +61,9 @@ app.post("/api/generate-problems", async (req, res) => {
     chinese: "台灣 108 課綱國小二年級國語：多音字辨析（如行、長、樂、重）、部首與形近字辨識、照樣造句與詞語搭配、標點符號（逗號、句號、問號、驚嘆號、頓號）、短文閱讀理解",
     english: "台灣 108 課綱國小二年級英文：自然發音（Phonics）字首與短母音辨識、日常動作與學校生活單字、基礎問答句型（What is it? / How many...? / Where is...?）",
     logic: "台灣 108 課綱國小二年級邏輯推理：數字序列找規律、圖形對稱與旋轉推理、時間先後順序與生活常識",
-    mixed: "隨機混合台灣 108 課綱國小二年級四大領域（國語、數學、英文、邏輯），每一題都必須標註對應的真實科目（chinese / math / english / logic）與單元標籤"
+    life: "台灣 108 課綱國小二年級生活探索：種子與植物、動物、季節與天氣、社區場所、顏色形狀與藝術、生活用品與工具、身體健康與安全、水與環境",
+    minnan: "台灣國小二年級本土語文閩南話：家人稱呼、問候禮貌、身體、學校、食物、動物、自然等生活詞彙，題幹附台羅拼音，選項為華語意思或正確說法",
+    mixed: "隨機混合台灣 108 課綱國小二年級六大領域（國語文、數學、生活探索、英文體驗、邏輯思考、閩南話），每一題都必須標註對應的真實科目（chinese / math / life / english / logic / minnan）與單元標籤"
   };
 
   const count = config.count || 5;
@@ -71,7 +73,7 @@ app.post("/api/generate-problems", async (req, res) => {
 請嚴格遵守以下規則：
 1. 每題必須包含：
    - id: 唯一字串編號（如 "ai_math_001"）
-   - subject: 必須是 "chinese", "math", "english", "logic" 其中之一
+   - subject: 必須是 "chinese", "math", "life", "english", "logic", "minnan" 其中之一
    - topic: 具體單元小標籤（如 "九九乘法應用"、"多音字辨析"、"Phonics 自然發音"、"數字序列找規律"）
    - question: 題幹（多用可愛 Emoji，絕對不可在題幹中提前暴雷或暗示正確答案）
    - options: 剛好 4 個選項的字串陣列（其中 1 個正確，3 個為合理誘答選項，順序請隨機打亂）
@@ -92,7 +94,7 @@ app.post("/api/generate-problems", async (req, res) => {
               type: Type.OBJECT,
               properties: {
                 id: { type: Type.STRING },
-                subject: { type: Type.STRING, enum: ["chinese", "math", "english", "logic"] },
+                subject: { type: Type.STRING, enum: ["chinese", "math", "life", "english", "logic", "minnan"] },
                 topic: { type: Type.STRING },
                 question: { type: Type.STRING },
                 options: { type: Type.ARRAY, items: { type: Type.STRING } },

@@ -16,6 +16,7 @@ import {
 } from '../services/geminiService';
 import { speakText, stopSpeech } from '../src/services/speechService';
 import { SUBJECT_NAMES } from '../src/data/grade2Questions';
+import { postExamComplete } from '../services/examEvent';
 import DrawingBoard, { DrawingBoardHandle } from './DrawingBoard';
 import Mascot from './Mascot';
 import {
@@ -207,16 +208,54 @@ export const Subject3DIcon: React.FC<{ subject: Subject }> = ({ subject }) => {
           </svg>
         </div>
       );
+    case 'life':
+      return (
+        <div
+          className="toy-icon-base w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center flex-shrink-0 bg-gradient-to-b from-lime-400 to-green-500"
+          style={{ '--toy-shadow': '#3f6212' } as React.CSSProperties}
+        >
+          <svg viewBox="0 0 48 48" className="w-8 h-8 sm:w-9 sm:h-9 drop-shadow">
+            <circle cx="34" cy="14" r="6" fill="#fde047" stroke="#ffffff" strokeWidth="2" />
+            <path d="M24 42 V26" stroke="#ffffff" strokeWidth="3.5" strokeLinecap="round" />
+            <path d="M24 28 C14 28 10 20 10 12 C19 12 24 18 24 28 Z" fill="#bbf7d0" stroke="#ffffff" strokeWidth="2" strokeLinejoin="round" />
+            <path d="M24 24 C24 15 30 10 38 10 C38 19 33 24 24 24 Z" fill="#86efac" stroke="#ffffff" strokeWidth="2" strokeLinejoin="round" />
+          </svg>
+        </div>
+      );
+    case 'minnan':
+      return (
+        <div
+          className="toy-icon-base w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center flex-shrink-0 bg-gradient-to-b from-teal-400 to-cyan-600"
+          style={{ '--toy-shadow': '#155e75' } as React.CSSProperties}
+        >
+          <svg viewBox="0 0 48 48" className="w-8 h-8 sm:w-9 sm:h-9 drop-shadow">
+            <path d="M10 18 H24 L38 9 V39 L24 30 H10 Z" fill="#ecfeff" stroke="#ffffff" strokeWidth="2" strokeLinejoin="round" />
+            <path d="M15 30 V38 a3.5 3.5 0 0 0 7 0 V30" fill="#67e8f9" stroke="#ffffff" strokeWidth="2" />
+            <ellipse cx="16" cy="15" rx="4" ry="1.4" fill="#ffffff" opacity="0.9" />
+          </svg>
+        </div>
+      );
+    default:
+      return (
+        <div
+          className="toy-icon-base w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center flex-shrink-0 bg-gradient-to-b from-fuchsia-400 to-purple-500"
+          style={{ '--toy-shadow': '#6b21a8' } as React.CSSProperties}
+        >
+          <span className="text-2xl">⭐</span>
+        </div>
+      );
   }
 };
 
 const CACHE_KEY = 'magic_classroom_problems_v2';
 
 const SUBJECT_BADGE_STYLES: Record<string, { bg: string; text: string; border: string; label: string }> = {
-  chinese: { bg: 'bg-rose-100', text: 'text-rose-700', border: 'border-rose-300', label: '國語' },
+  chinese: { bg: 'bg-rose-100', text: 'text-rose-700', border: 'border-rose-300', label: '國語文' },
   math: { bg: 'bg-sky-100', text: 'text-sky-700', border: 'border-sky-300', label: '數學' },
-  english: { bg: 'bg-amber-100', text: 'text-amber-700', border: 'border-amber-300', label: '英文' },
-  logic: { bg: 'bg-emerald-100', text: 'text-emerald-700', border: 'border-emerald-300', label: '邏輯' },
+  life: { bg: 'bg-lime-100', text: 'text-lime-700', border: 'border-lime-300', label: '生活探索' },
+  english: { bg: 'bg-amber-100', text: 'text-amber-700', border: 'border-amber-300', label: '英文體驗' },
+  logic: { bg: 'bg-emerald-100', text: 'text-emerald-700', border: 'border-emerald-300', label: '邏輯思考' },
+  minnan: { bg: 'bg-teal-100', text: 'text-teal-700', border: 'border-teal-300', label: '閩南話' },
 };
 
 const PET_EMOJI_MAP: Record<CompanionPet['species'], string> = {
@@ -251,6 +290,7 @@ export interface ClassroomQuizEngineProps {
     earnedCoins: number;
     earnedPetExp: number;
     wrongItems: Omit<WrongQuestionRecord, 'wrongCount' | 'lastWrongAt'>[];
+    correctIds: string[];
   }) => void;
   onCorrectMistake: (payload: {
     questionId: string;
@@ -291,10 +331,12 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [progressStats, setProgressStats] = useState<{ answered: number; total: number }>({
     answered: 0,
-    total: 100,
+    total: 500,
   });
 
   const drawingBoardRef = useRef<DrawingBoardHandle>(null);
+  const roundStartedAtRef = useRef<number>(Date.now());
+  const urlSubjectHandledRef = useRef(false);
   const parentTapCountRef = useRef(0);
   const parentTapResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const parentLongPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -397,6 +439,23 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
     }
   }, []);
 
+  // 從精靈島開啟時支援 ?subject=chinese|math|life|english|logic|minnan|mixed 直達該科考試；
+  // 無參數或參數不合法時維持首頁。
+  useEffect(() => {
+    if (urlSubjectHandledRef.current) return;
+    urlSubjectHandledRef.current = true;
+    try {
+      const param = new URLSearchParams(window.location.search).get('subject');
+      const valid: Subject[] = ['chinese', 'math', 'life', 'english', 'logic', 'minnan', 'mixed'];
+      if (param && valid.includes(param as Subject)) {
+        startLocalPractice(param as Subject, true);
+      }
+    } catch {
+      // ignore malformed URL
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     refreshProgress(selectedSubject);
   }, [selectedSubject, screen]);
@@ -411,6 +470,35 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
       onStart: () => setIsSpeaking(true),
       onEnd: () => setIsSpeaking(false),
     });
+  };
+
+  // 閩南話真人音檔：public/minnan/*.mp3.b64 是教育部原音檔的 base64 文字檔
+  // （GitHub snapshot 只能推 UTF-8），播放時解碼回原始 mp3 位元組原樣播放，不轉檔。
+  const audioCacheRef = useRef<Map<string, string>>(new Map());
+  const playMinnanAudio = async (audioUrl?: string) => {
+    if (!audioUrl) return;
+    try {
+      stopSpeech();
+      let objectUrl = audioCacheRef.current.get(audioUrl);
+      if (!objectUrl) {
+        const res = await fetch(`${audioUrl}.b64`);
+        if (!res.ok) throw new Error(`audio ${res.status}`);
+        const b64 = (await res.text()).trim();
+        const binary = atob(b64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        objectUrl = URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }));
+        audioCacheRef.current.set(audioUrl, objectUrl);
+      }
+      const audio = new Audio(objectUrl);
+      setIsSpeaking(true);
+      audio.onended = () => setIsSpeaking(false);
+      audio.onerror = () => setIsSpeaking(false);
+      await audio.play();
+    } catch {
+      setIsSpeaking(false);
+      onShowBanner('🔊 台語音檔載入失敗，請再點一次試試看');
+    }
   };
 
   useEffect(() => {
@@ -435,6 +523,7 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
       }
     }
 
+    roundStartedAtRef.current = Date.now();
     const result = drawLocalProblems({ subject, count: ROUND_TOTAL });
     setProblems(result.problems);
     saveToCache(result.problems);
@@ -454,6 +543,7 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
     setMascotEmotion('thinking');
     setFeedback('露娜老師正在施展魔法，為雨晨量身打造 108 課綱新題目... ✨');
     try {
+      roundStartedAtRef.current = Date.now();
       const result = await summonAiProblems({ subject, count: ROUND_TOTAL });
       setProblems(result.problems);
       saveToCache(result.problems);
@@ -538,6 +628,19 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
         earnedCoins,
         earnedPetExp,
         wrongItems,
+        correctIds: graded.filter(p => p.status === 'correct').map(p => p.id),
+      });
+
+      // 通知精靈島本輪考試完成（同一輪只產生一個 eventId，重送沿用同 id）。
+      postExamComplete({
+        roundSignature: [
+          selectedSubject,
+          roundStartedAtRef.current,
+          ...graded.map(p => `${p.id}:${p.userChoice ?? ''}`),
+        ].join('|'),
+        subject: selectedSubject,
+        correctCount: totalRight,
+        total: graded.length,
       });
 
       if (totalRight > 0) {
@@ -594,6 +697,8 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
     setMascotEmotion('idle');
   };
 
+  // 科目卡重排：三主科（國語文/數學/生活探索）在前，
+  // 英文體驗/邏輯思考/閩南話為補充，綜合挑戰保留在最後。
   const subjectCards: {
     id: Subject;
     label: string;
@@ -601,34 +706,46 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
     accentText: string;
   }[] = [
     {
-      id: 'mixed',
-      label: '綜合魔法挑戰',
-      desc: '國語 · 數學 · 英文 · 邏輯 四科隨機特訓',
-      accentText: 'text-purple-700',
-    },
-    {
       id: 'chinese',
-      label: '國語魔法屋',
-      desc: '多音字 · 部首 · 造句 · 標點符號 · 閱讀',
+      label: '國語文魔法屋',
+      desc: '翰林二下四單元 · 識字造詞 · 造句標點 · 閱讀',
       accentText: 'text-rose-700',
     },
     {
       id: 'math',
       label: '數學星盤館',
-      desc: '九九乘法 · 三位數加減 · 時鐘 · 長度與分數',
+      desc: '翰林二下十單元 · 乘法 · 重量 · 年月日 · 分數',
       accentText: 'text-sky-700',
     },
     {
+      id: 'life',
+      label: '生活探索園',
+      desc: '種子植物 · 動物 · 季節天氣 · 社區與藝術',
+      accentText: 'text-lime-700',
+    },
+    {
       id: 'english',
-      label: '英文精靈森林',
+      label: '英文體驗森林',
       desc: 'Phonics 發音 · 生活單字 · 基礎問答句型',
       accentText: 'text-amber-700',
     },
     {
       id: 'logic',
-      label: '邏輯水晶塔',
-      desc: '數列找規律 · 圖形對稱旋轉 · 時間與常識',
+      label: '邏輯思考水晶塔',
+      desc: '數列找規律 · 圖形推理 · 順序與常識',
       accentText: 'text-emerald-700',
+    },
+    {
+      id: 'minnan',
+      label: '閩南話聲音屋',
+      desc: '聽真人唸台語 · 家人問候 · 生活詞彙',
+      accentText: 'text-teal-700',
+    },
+    {
+      id: 'mixed',
+      label: '綜合魔法挑戰',
+      desc: '六科隨機特訓 · 每一輪抽 5 題',
+      accentText: 'text-purple-700',
     },
   ];
 
@@ -707,7 +824,7 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
           <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
             {subjectCards.map((card, index) => {
               const isSelected = selectedSubject === card.id;
-              const isFifthCard = index === 4;
+              const isLastCard = index === subjectCards.length - 1;
               return (
                 <button
                   key={card.id}
@@ -715,7 +832,7 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
                   onClick={() => startLocalPractice(card.id, true)}
                   className={`
                     ${isSelected ? 'toy-card-3d-active' : 'toy-card-3d'}
-                    ${isFifthCard ? 'col-span-2 lg:col-span-1 max-w-md lg:max-w-none mx-auto w-full' : 'w-full'}
+                    ${isLastCard ? 'col-span-2 lg:col-span-3 max-w-md lg:max-w-none mx-auto w-full' : 'w-full'}
                     rounded-[1.75rem] p-3.5 sm:p-4 flex flex-col sm:flex-row items-center sm:items-start text-center sm:text-left gap-2.5 sm:gap-3.5 cursor-pointer select-none focus:outline-none
                   `}
                 >
@@ -1122,17 +1239,33 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
             </p>
             <button
               type="button"
-              onClick={() => speak(feedback)}
+              onClick={() =>
+                currentProblem?.audioUrl ? playMinnanAudio(currentProblem.audioUrl) : speak(feedback)
+              }
               className={`p-3 rounded-2xl border-2 transition-all flex-shrink-0 cursor-pointer ${
                 isSpeaking
                   ? 'bg-pink-100 border-pink-300 text-pink-600 animate-pulse'
                   : 'bg-pink-50 border-pink-200 text-pink-600 hover:scale-105'
               }`}
-              title="朗讀題目"
+              title={currentProblem?.audioUrl ? '聽真人唸台語' : '朗讀題目'}
             >
               <Volume2 size={24} />
             </button>
           </div>
+          {currentProblem?.audioUrl && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => playMinnanAudio(currentProblem.audioUrl)}
+                className="toy-btn-primary text-white px-4 py-2 rounded-full font-black text-sm flex items-center gap-2 cursor-pointer"
+              >
+                <Volume2 size={18} /> 聽真人唸台語
+              </button>
+              <span className="text-[11px] font-bold text-slate-400">
+                音檔來源：教育部《臺灣台語常用詞辭典》（CC BY-ND 3.0 TW）
+              </span>
+            </div>
+          )}
         </div>
       </div>
 

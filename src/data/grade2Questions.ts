@@ -1,13 +1,23 @@
 import { Grade2Question, Subject } from '../../types';
+import { MATH_QUESTIONS } from './mathQuestions';
+import { LIFE_QUESTIONS } from './lifeQuestions';
+import { EXTRA_QUESTIONS } from './extraQuestions';
+import { MINNAN_QUESTIONS } from './minnanQuestions';
 
 export const SUBJECT_NAMES: Record<Exclude<Subject, 'mixed'>, string> = {
-  chinese: '國語',
+  chinese: '國語文',
   math: '數學',
-  english: '英文',
-  logic: '邏輯',
+  life: '生活探索',
+  english: '英文體驗',
+  logic: '邏輯思考',
+  minnan: '閩南話',
 };
 
-export const GRADE2_QUESTIONS: Grade2Question[] = [
+// 內建題庫共 500 題：國語文 120（舊 25 + 新增 95）、數學 120（翰林二下 10 單元各 12）、
+// 生活探索 100、英文體驗 60（舊 25 + 新增 35）、邏輯思考 60（舊 25 + 新增 35）、閩南話 40。
+// 家長自訂題與 AI 題另外合併抽題（見 services/geminiService.ts）。
+const BASE_QUESTIONS: Grade2Question[] = [
+
   // ==================== 國語 (25 題) ====================
   // 1-5: 多音字辨析（行、長、樂、重、好/數）
   {
@@ -107,7 +117,7 @@ export const GRADE2_QUESTIONS: Grade2Question[] = [
   {
     id: 'chinese_011',
     subject: 'chinese',
-    topic: '照樣造句与詞語',
+    topic: '照樣造句與詞語',
     question: '照樣寫短語：「（圓滾滾）的（大西瓜）」，下面哪一個句子的結構最像呢？🍉',
     options: ['亮晶晶的小星星', '跑得非常快', '我和妹妹去公園', '高興地唱著歌'],
     answer: '亮晶晶的小星星',
@@ -116,7 +126,7 @@ export const GRADE2_QUESTIONS: Grade2Question[] = [
   {
     id: 'chinese_012',
     subject: 'chinese',
-    topic: '照樣造句与詞語',
+    topic: '照樣造句與詞語',
     question: '請選出最合適的「量詞」搭配：「天上有一（　）彩虹，河裡有三（　）小魚。」🌈🐟',
     options: ['道、條', '顆、隻', '張、朵', '輛、本'],
     answer: '道、條',
@@ -125,7 +135,7 @@ export const GRADE2_QUESTIONS: Grade2Question[] = [
   {
     id: 'chinese_013',
     subject: 'chinese',
-    topic: '照樣造句与詞語',
+    topic: '照樣造句與詞語',
     question: '照樣造句：「妹妹（開開心心）地（去上學）。」括號裡要放 AABB 的疊字詞，哪一個最正確？🎒',
     options: ['小鳥快快樂樂地飛上天', '哥哥跑得像風一樣快', '桌上有紅通通的蘋果', '媽媽買了好吃的蛋糕'],
     answer: '小鳥快快樂樂地飛上天',
@@ -134,7 +144,7 @@ export const GRADE2_QUESTIONS: Grade2Question[] = [
   {
     id: 'chinese_014',
     subject: 'chinese',
-    topic: '照樣造句与詞語',
+    topic: '照樣造句與詞語',
     question: '「（溫暖）的（陽光）」是「形容詞＋的＋名詞」，下面哪一個也是這樣的組合？🌞',
     options: ['香甜的蘋果', '大聲地唱歌', '輕輕地走過來', '飛快地奔跑'],
     answer: '香甜的蘋果',
@@ -143,7 +153,7 @@ export const GRADE2_QUESTIONS: Grade2Question[] = [
   {
     id: 'chinese_015',
     subject: 'chinese',
-    topic: '照樣造句与詞語',
+    topic: '照樣造句與詞語',
     question: '句子接龍：「雖然今天下雨了，（　　　　　）。」請問括號裡接哪一句最通順？☔',
     options: ['但是我們還是在室內玩得很開心', '因為太陽太大了', '所以天氣非常炎熱', '而且天上沒有半朵雲'],
     answer: '但是我們還是在室內玩得很開心',
@@ -242,242 +252,6 @@ export const GRADE2_QUESTIONS: Grade2Question[] = [
     options: ['因為他忘了帶畫紙', '因為他的彩色筆不見了', '因為小兔不跟他玩', '因為外頭下雨了'],
     answer: '因為他忘了帶畫紙',
     explanation: '短文第一句說「小熊買了一盒彩色筆，卻忘了帶畫紙」，還好有熱心的小兔分享圖畫紙給他！🎨'
-  },
-
-  // ==================== 數學 (25 題) ====================
-  // 1-6: 九九乘法表應用與逆向填空
-  {
-    id: 'math_001',
-    subject: 'math',
-    topic: '九九乘法應用',
-    question: '一隻章魚有 8 隻腳，請問 4 隻章魚一共有幾隻腳呢？🐙',
-    options: ['32 隻', '24 隻', '36 隻', '28 隻'],
-    answer: '32 隻',
-    explanation: '一隻有 8 隻腳，4 隻就是 8 的 4 倍，背背看九九乘法：「八四三十二（8 × 4 = 32）」！🐙'
-  },
-  {
-    id: 'math_002',
-    subject: 'math',
-    topic: '九九乘法應用',
-    question: '一盒布丁有 6 個，媽媽買了 7 盒，請問一共有幾個布丁？🍮',
-    options: ['42 個', '36 個', '48 個', '35 個'],
-    answer: '42 個',
-    explanation: '每盒有 6 個，7 盒就是 6 × 7，九九乘法口訣「六七四十二」，所以一共有 42 個布丁喔！🍮'
-  },
-  {
-    id: 'math_003',
-    subject: 'math',
-    topic: '九九乘法逆向填空',
-    question: '魔法算式填空：「7 × ( ？ ) = 63」，請問括號裡的神秘數字是多少？✨',
-    options: ['9', '8', '7', '6'],
-    answer: '9',
-    explanation: '想想看 7 的乘法口訣：「七九六十三（7 × 9 = 63）」，所以神秘數字就是 9 喔！🌟'
-  },
-  {
-    id: 'math_004',
-    subject: 'math',
-    topic: '九九乘法逆向填空',
-    question: '露娜老師有 45 顆魔法星星，每 5 顆裝成一袋，剛好裝完，請問「5 × ( ？ ) = 45」？⭐',
-    options: ['9', '8', '7', '10'],
-    answer: '9',
-    explanation: '背誦 5 的乘法口訣：「五九四十五（5 × 9 = 45）」，所以可以裝成 9 袋喔！⭐'
-  },
-  {
-    id: 'math_005',
-    subject: 'math',
-    topic: '九九乘法應用',
-    question: '一星期有 7 天，請問 5 個星期一共有幾天呢？📅',
-    options: ['35 天', '30 天', '28 天', '42 天'],
-    answer: '35 天',
-    explanation: '一星期 7 天，5 個星期就是 7 × 5 = 35 天（「七五三十五」）喔！📅'
-  },
-  {
-    id: 'math_006',
-    subject: 'math',
-    topic: '九九乘法逆向填空',
-    question: '哪一個乘法算式的答案和「4 × 6」一樣大呢？⚖️',
-    options: ['3 × 8', '5 × 5', '4 × 7', '2 × 9'],
-    answer: '3 × 8',
-    explanation: '4 × 6 = 24（「四六二十四」），而 3 × 8 也是 24（「三八二十四」），兩個算式答案一樣大喔！✨'
-  },
-
-  // 7-11: 三位數加減法（含進位與退位）
-  {
-    id: 'math_007',
-    subject: 'math',
-    topic: '三位數加減法',
-    question: '魔法圖書館原本有 245 本故事書，今天又新買了 138 本，現在一共有幾本故事書？📚',
-    options: ['383 本', '373 本', '382 本', '483 本'],
-    answer: '383 本',
-    explanation: '245 + 138：個位 5 + 8 = 13（寫 3 進 1 到十位）；十位 4 + 3 + 1 = 8；百位 2 + 1 = 3，合起來是 383 本喔！📚'
-  },
-  {
-    id: 'math_008',
-    subject: 'math',
-    topic: '三位數加減法',
-    question: '雨晨存了 520 元，買彩色筆花了 165 元，請問還剩下多少元？💰',
-    options: ['355 元', '365 元', '455 元', '345 元'],
-    answer: '355 元',
-    explanation: '520 - 165：個位 0 減 5 不夠，向十位借 1 變 10 - 5 = 5；十位剩 1 減 6 不夠，向百位借 1 變 11 - 6 = 5；百位 4 - 1 = 3，答案是 355 元！🪙'
-  },
-  {
-    id: 'math_009',
-    subject: 'math',
-    topic: '三位數加減法',
-    question: '算算看：「367 + 254 = ？」記得注意個位和十位的進位喔！🧮',
-    options: ['621', '521', '611', '511'],
-    answer: '621',
-    explanation: '個位 7 + 4 = 11（進 1）；十位 6 + 5 + 1 = 12（再進 1 到百位）；百位 3 + 2 + 1 = 6，所以是 621 喔！🌟'
-  },
-  {
-    id: 'math_010',
-    subject: 'math',
-    topic: '三位數加減法',
-    question: '果園採收了 403 顆蘋果，賣掉了 182 顆，請問還剩下幾顆蘋果？🍎',
-    options: ['221 顆', '211 顆', '321 顆', '281 顆'],
-    answer: '221 顆',
-    explanation: '403 - 182：個位 3 - 2 = 1；十位 0 減 8 不夠，跟百位 4 借 1 變成 10 - 8 = 2；百位剩 3 - 1 = 2，合起來是 221 顆！🍎'
-  },
-  {
-    id: 'math_011',
-    subject: 'math',
-    topic: '三位數加減法',
-    question: '比比看，下面哪一個三位數「最大」呢？🔍',
-    options: ['792', '729', '699', '789'],
-    answer: '792',
-    explanation: '先比百位，7 開頭的比 699 大；再比十位，792 的十位是 9，比 729 的 2 和 789 的 8 都大，所以 792 最大喔！👑'
-  },
-
-  // 12-16: 看時鐘讀出幾點幾分
-  {
-    id: 'math_012',
-    subject: 'math',
-    topic: '認識時鐘與時間',
-    question: '時鐘上的「短針（時針）」走過 3，「長針（分針）」指著 6，請問現在是幾點幾分？🕒',
-    options: ['3 點 30 分', '3 點 06 分', '6 點 15 分', '3 點 60 分'],
-    answer: '3 點 30 分',
-    explanation: '長針走一大格是 5 分鐘，指著 6 就是 5 × 6 = 30 分，所以是 3 點 30 分（也可以說 3 點半）喔！⏰'
-  },
-  {
-    id: 'math_013',
-    subject: 'math',
-    topic: '認識時鐘與時間',
-    question: '時鐘上的長針從 12 走到 4，請問一共經過了幾分鐘？⏱️',
-    options: ['20 分鐘', '4 分鐘', '15 分鐘', '40 分鐘'],
-    answer: '20 分鐘',
-    explanation: '時鐘上每一大格代表 5 分鐘，長針從 12 走到 4 走了 4 大格，5 × 4 = 20 分鐘喔！⏳'
-  },
-  {
-    id: 'math_014',
-    subject: 'math',
-    topic: '認識時鐘與時間',
-    question: '短針在 8 和 9 中間，長針指著 9，請問現在是幾點幾分？🕗',
-    options: ['8 點 45 分', '9 點 45 分', '8 點 09 分', '9 點 40 分'],
-    answer: '8 點 45 分',
-    explanation: '短針走過 8 還沒到 9，所以是 8 點多；長針指著 9，5 × 9 = 45 分，合起來就是 8 點 45 分喔！🕰️'
-  },
-  {
-    id: 'math_015',
-    subject: 'math',
-    topic: '認識時鐘與時間',
-    question: '卡通在下午 4 點 00 分開始播，播了 30 分鐘結束，請問卡通幾點幾分結束？📺',
-    options: ['4 點 30 分', '4 點 03 分', '5 點 00 分', '3 點 30 分'],
-    answer: '4 點 30 分',
-    explanation: '從 4 點 00 分往後數 30 分鐘，就是 4 點 30 分囉！✨'
-  },
-  {
-    id: 'math_016',
-    subject: 'math',
-    topic: '認識時鐘與時間',
-    question: '請問「1 小時」等於幾分鐘呢？🕰️',
-    options: ['60 分鐘', '100 分鐘', '30 分鐘', '12 分鐘'],
-    answer: '60 分鐘',
-    explanation: '時鐘一圈有 12 大格，每大格有 5 小格，一共 60 小格，長針轉一圈是 60 分鐘，剛好就是 1 小時喔！🌟'
-  },
-
-  // 17-21: 長度單位（公分與公尺換算與比較）
-  {
-    id: 'math_017',
-    subject: 'math',
-    topic: '長度公分與公尺',
-    question: '請問「1 公尺」等於幾公分呢？📏',
-    options: ['100 公分', '10 公分', '1000 公分', '50 公分'],
-    answer: '100 公分',
-    explanation: '長度魔法口訣：「1 公尺 = 100 公分」，剛好是一百公分喔！📏'
-  },
-  {
-    id: 'math_018',
-    subject: 'math',
-    topic: '長度公分與公尺',
-    question: '雨晨的身高是「1 公尺 25 公分」，換成公分是多少公分呢？👧',
-    options: ['125 公分', '1025 公分', '250 公分', '152 公分'],
-    answer: '125 公分',
-    explanation: '1 公尺是 100 公分，再加上 25 公分，100 + 25 = 125 公分喔！✨'
-  },
-  {
-    id: 'math_019',
-    subject: 'math',
-    topic: '長度公分與公尺',
-    question: '小明的鉛筆從尺的刻度「3 公分」對齊到刻度「11 公分」，請問這枝鉛筆有多長？✏️',
-    options: ['8 公分', '11 公分', '14 公分', '9 公分'],
-    answer: '8 公分',
-    explanation: '從刻度 3 到刻度 11，要用後面的刻度減掉前面的刻度：11 - 3 = 8 公分喔！✏️'
-  },
-  {
-    id: 'math_020',
-    subject: 'math',
-    topic: '長度公分與公尺',
-    question: '比較看看：「2 公尺」和「195 公分」哪一個比較長？繩子大比拚！🪢',
-    options: ['2 公尺比較長', '195 公分比較長', '一樣長', '沒辦法比較'],
-    answer: '2 公尺比較長',
-    explanation: '先把「2 公尺」換成公分：2 公尺 = 200 公分。200 公分比 195 公分還要長喔！🌟'
-  },
-  {
-    id: 'math_021',
-    subject: 'math',
-    topic: '長度公分與公尺',
-    question: '在填寫日常物品的長度時，「教室黑板的長度大約是 3（　）」，括號裡填哪個單位最合理？🏫',
-    options: ['公尺', '公分', '公斤', '公升'],
-    answer: '公尺',
-    explanation: '3 公分只有大拇指那麼短，教室的大黑板很長，大約是 3 公尺（也就是 300 公分）才合理喔！🏫'
-  },
-
-  // 22-25: 基礎分數概念（平分成幾份）
-  {
-    id: 'math_022',
-    subject: 'math',
-    topic: '基礎分數與平分',
-    question: '把 1 個大披薩「平分成 4 塊」，雨晨吃了其中 1 塊，請問雨晨吃了幾個披薩？🍕',
-    options: ['四分之一（1/4）個', '四分之四（4/4）個', '二分之一（1/2）個', '三分之一（1/3）個'],
-    answer: '四分之一（1/4）個',
-    explanation: '平分成 4 份，其中的 1 份就叫做「四分之一（1/4）」個披薩喔！🍕'
-  },
-  {
-    id: 'math_023',
-    subject: 'math',
-    topic: '基礎分數與平分',
-    question: '一條吐司平分成 8 片，其中的 1 片是幾條吐司呢？🍞',
-    options: ['八分之一（1/8）條', '八分之八（8/8）條', '一分之八條', '四分之一（1/4）條'],
-    answer: '八分之一（1/8）條',
-    explanation: '把 1 條吐司「平分成 8 份」，每一份都是「八分之一（1/8）」條吐司喔！🍞'
-  },
-  {
-    id: 'math_024',
-    subject: 'math',
-    topic: '基礎分數與平分',
-    question: '要怎麼切蛋糕，每一塊才能叫做「三分之一（1/3）」個蛋糕呢？🎂',
-    options: ['分成一樣大的 3 塊', '隨便切成 3 塊（一大兩小）', '分成一樣大的 2 塊', '分成一樣大的 4 塊'],
-    answer: '分成一樣大的 3 塊',
-    explanation: '分數最重要的魔法規則就是「平分」！一定要分成「一樣大的 3 塊」，每一塊才是三分之一喔！🎂'
-  },
-  {
-    id: 'math_025',
-    subject: 'math',
-    topic: '基礎分數與平分',
-    question: '同樣大小的兩個圓形蛋糕，甲蛋糕平分成 2 塊，乙蛋糕平分成 6 塊。請問「1/2 個蛋糕」和「1/6 個蛋糕」哪一塊比較大？🍰',
-    options: ['1/2 個蛋糕比較大', '1/6 個蛋糕比較大', '兩塊一樣大', '不一定'],
-    answer: '1/2 個蛋糕比較大',
-    explanation: '同一個蛋糕，平分給越少人（分成 2 塊），每個人分到的那塊就越大；分成 6 塊就會變小塊囉！🍰'
   },
 
   // ==================== 英文 (25 題) ====================
@@ -943,4 +717,12 @@ export const GRADE2_QUESTIONS: Grade2Question[] = [
     answer: '抹上肥皂用力「搓」手心手背',
     explanation: '把手淋「濕」後，要抹肥皂認真「搓」揉 20 秒把細菌趕跑，接著「沖」乾淨、「捧」水沖水龍頭，最後「擦」乾喔！🧼'
   }
+];
+
+export const GRADE2_QUESTIONS: Grade2Question[] = [
+  ...BASE_QUESTIONS,
+  ...EXTRA_QUESTIONS,
+  ...MATH_QUESTIONS,
+  ...LIFE_QUESTIONS,
+  ...MINNAN_QUESTIONS,
 ];
