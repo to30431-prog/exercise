@@ -8,6 +8,8 @@ import {
   PlayerProfile,
   RewardCardItem,
   SavedArtwork,
+  WishCardRecord,
+  WishSyncEvent,
 } from './types';
 import {
   loadMagicAcademyState,
@@ -32,6 +34,26 @@ import {
   savePendingSyncedIds,
   shouldSendCollection,
 } from './services/cardCollectionSync';
+import {
+  applyGrantWishCard,
+  applyRedeemWishCard,
+  applyUseWishCard,
+  applyWishWalletMessage,
+  enqueueWishEvents,
+  isWishMigrationDone,
+  loadWishHistoryRedeemed,
+  loadWishOutbox,
+  loadWishWalletCache,
+  markWishMigrationDone,
+  mergeWishHistoryRedeemed,
+  mergeWishRecords,
+  parseWishWalletMessage,
+  planLegacyWishMigration,
+  postWishEvents,
+  saveWishHistoryRedeemed,
+  saveWishOutbox,
+  saveWishWalletCache,
+} from './services/wishCardSync';
 import {
   fetchCloudCards,
   getCachedCloudCards,
@@ -142,9 +164,90 @@ const App: React.FC = () => {
     []
   );
 
-  // 精靈島收藏同步：共用帳本在島上 Firebase 存檔，教室只交換自製卡 ID。
   const academyStateRef = useRef(academyState);
   academyStateRef.current = academyState;
+
+  // 願望卡券包（wish-sync v1）：帳本在精靈島端，本機只留快取與未 ack 事件。
+  // 願望卡只能精靈島混抽抽到；使用/核銷/遷移/家長發放先樂觀更新再送島上。
+  const [wishRecords, setWishRecords] = useState<WishCardRecord[]>(() =>
+    loadWishWalletCache()
+  );
+  const wishRecordsRef = useRef(wishRecords);
+  const [wishHistoryRedeemed, setWishHistoryRedeemed] = useState<
+    Record<string, number>
+  >(() => loadWishHistoryRedeemed());
+  const [wishSynced, setWishSynced] = useState(false);
+
+  const commitWishRecords = useCallback((next: WishCardRecord[]) => {
+    wishRecordsRef.current = next;
+    setWishRecords(next);
+    saveWishWalletCache(next);
+  }, []);
+
+  const enqueueAndPostWishEvents = useCallback((events: WishSyncEvent[]) => {
+    if (events.length === 0) return;
+    saveWishOutbox(enqueueWishEvents(loadWishOutbox(), events));
+    postWishEvents(events);
+  }, []);
+
+  const resendWishOutbox = useCallback(() => {
+    postWishEvents(loadWishOutbox());
+  }, []);
+
+  const handleUseWishCard = useCallback(
+    (templateId: string) => {
+      const result = applyUseWishCard(wishRecordsRef.current, templateId);
+      if (!result) return;
+      commitWishRecords(result.records);
+      enqueueAndPostWishEvents([result.event]);
+    },
+    [commitWishRecords, enqueueAndPostWishEvents]
+  );
+
+  const handleRedeemWishCard = useCallback(
+    (recordId: string) => {
+      const result = applyRedeemWishCard(wishRecordsRef.current, recordId);
+      if (!result) return;
+      commitWishRecords(result.records);
+      enqueueAndPostWishEvents([result.event]);
+    },
+    [commitWishRecords, enqueueAndPostWishEvents]
+  );
+
+  const handleGrantWishCard = useCallback(
+    (definition: { templateId: string; name: string; emoji: string }) => {
+      const result = applyGrantWishCard(wishRecordsRef.current, definition);
+      commitWishRecords(result.records);
+      enqueueAndPostWishEvents([result.event]);
+    },
+    [commitWishRecords, enqueueAndPostWishEvents]
+  );
+
+  // 舊能量兌換獎勵卡一次性遷移為願望卡（冪等：旗標 + deterministic eventId）。
+  // 未 ack 前本機快取先顯示遷移張數；事件進 outbox 等島上 wallet ack。
+  const wishMigrationRanRef = useRef(false);
+  useEffect(() => {
+    if (wishMigrationRanRef.current) return;
+    wishMigrationRanRef.current = true;
+    if (!isWishMigrationDone()) {
+      const plan = planLegacyWishMigration(
+        academyStateRef.current.rewardCards
+      );
+      commitWishRecords(mergeWishRecords(wishRecordsRef.current, plan.records));
+      const history = mergeWishHistoryRedeemed(
+        loadWishHistoryRedeemed(),
+        plan.historyRedeemed
+      );
+      saveWishHistoryRedeemed(history);
+      setWishHistoryRedeemed(history);
+      saveWishOutbox(enqueueWishEvents(loadWishOutbox(), plan.events));
+      markWishMigrationDone();
+    }
+    // 開啟時把所有未 ack 事件送島上（opener 或已記住的島上視窗）。
+    resendWishOutbox();
+  }, [commitWishRecords, resendWishOutbox]);
+
+  // 精靈島收藏同步：共用帳本在島上 Firebase 存檔，教室只交換自製卡 ID。
   // 島上已知收藏與上次送出的收藏，用來判斷要不要再送、避免訊息迴圈。
   const islandKnownIdsRef = useRef<string[]>([]);
   const lastSentIdsKeyRef = useRef('');
@@ -152,12 +255,26 @@ const App: React.FC = () => {
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (!ELF_ISLAND_ORIGINS.has(event.origin)) return;
+      // 願望卡 wallet：島上紀錄為權威，ack 掉的事件離開 outbox，
+      // 未 ack 的重套樂觀顯示後再重送（島上以 eventId 去重）。
+      const wallet = parseWishWalletMessage(event.data);
+      if (wallet) {
+        rememberIslandWindow(event.source, event.origin);
+        const applied = applyWishWalletMessage(wallet, loadWishOutbox());
+        commitWishRecords(applied.records);
+        saveWishOutbox(applied.outbox);
+        setWishSynced(true);
+        postWishEvents(applied.outbox);
+        return;
+      }
       const message = parseCardSyncMessage(event.data);
       if (!message || message.source !== 'island' || message.kind !== 'collection') {
         return;
       }
       // 記住島上視窗本身，之後都回覆這個視窗，不依賴 opener。
       rememberIslandWindow(event.source, event.origin);
+      // 島上握手訊息到達時，重送願望卡 outbox 全部未 ack 事件。
+      resendWishOutbox();
       savePendingSyncedIds(message.collectedCardIds);
       const localIds = collectCustomUnlockedIds(
         academyStateRef.current.gachaCards
@@ -184,7 +301,7 @@ const App: React.FC = () => {
       collectCustomUnlockedIds(academyStateRef.current.gachaCards)
     );
     return () => window.removeEventListener('message', onMessage);
-  }, [commitAcademyState]);
+  }, [commitAcademyState, commitWishRecords, resendWishOutbox]);
 
   // 卡池雲端清單較晚載入時，把先收到的同步 ID 補套用到首飾盒。
   useEffect(() => {
@@ -587,7 +704,10 @@ const App: React.FC = () => {
             gachaHistory={academyState.gachaHistory}
             onUpdateGachaCards={handleUpdateGachaCards}
             rewardCards={academyState.rewardCards}
-            onUpdateRewardCards={handleUpdateRewardCards}
+            wishRecords={wishRecords}
+            wishHistoryRedeemed={wishHistoryRedeemed}
+            wishSynced={wishSynced}
+            onUseWishCard={handleUseWishCard}
             onOpenCharacterModal={() => setIsCharacterModalOpen(true)}
             onShowBanner={showTemporaryBanner}
             isSyncingCloud={isSyncingCloud}
@@ -668,6 +788,10 @@ const App: React.FC = () => {
             onUpdateGachaCards={cards => handleUpdateGachaCards(cards)}
             rewardCards={academyState.rewardCards}
             onUpdateRewardCards={handleUpdateRewardCards}
+            wishRecords={wishRecords}
+            wishHistoryRedeemed={wishHistoryRedeemed}
+            onRedeemWishCard={handleRedeemWishCard}
+            onGrantWishCard={handleGrantWishCard}
             customQuestions={academyState.customQuestions}
             onUpdateCustomQuestions={handleUpdateCustomQuestions}
             onRefreshProgress={() => {
