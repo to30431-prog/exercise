@@ -2,6 +2,7 @@
 // 若家長明確開啟 AI TTS，則具備文字快取、逾時保護與失敗自動降級至瀏覽器語音機制。
 
 const AI_TTS_ENABLED_KEY = 'yuchen_ai_tts_enabled';
+const AUTO_READ_ENABLED_KEY = 'yuchen_auto_read_enabled';
 const AI_TTS_TIMEOUT_MS = 6000;
 const AI_TTS_MAX_CACHE_ITEMS = 50;
 const AI_TTS_QUOTA_COOLDOWN_MS = 5 * 60 * 1000; // 若遭遇 429/超額，冷卻 5 分鐘直接走瀏覽器語音
@@ -39,6 +40,35 @@ export const setAiTtsEnabled = (enabled: boolean): boolean => {
   }
   return enabled;
 };
+
+/**
+ * 自動朗讀偏好（預設開啟，維持原本進題自動唸題的行為；關閉後只靠 🔊 按鈕手動朗讀）
+ */
+export const isAutoReadEnabled = (): boolean => {
+  if (typeof window === 'undefined') return true;
+  try {
+    return localStorage.getItem(AUTO_READ_ENABLED_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+};
+
+export const setAutoReadEnabled = (enabled: boolean): boolean => {
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(AUTO_READ_ENABLED_KEY, enabled ? 'true' : 'false');
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return enabled;
+};
+
+export type SpeechLang = 'zh-TW' | 'en-US' | 'auto';
+export interface SpeakOptions {
+  lang?: SpeechLang;
+  rate?: number;
+}
 
 /**
  * 清理朗讀文字：
@@ -79,22 +109,34 @@ export const sanitizeTextForSpeech = (rawText: string): string => {
 };
 
 /**
- * 挑選最合適的繁體中文（台灣 zh-TW）語音
+ * 挑選語音：中文優先台灣女聲（Meijia／HsiaoChen／HsiaoYu／Google 國語（臺灣）），
+ * 英文優先 en-US 女聲（Samantha／Zira／Aria／Jenny／Google US English）。
+ * 找不到指定語音時回傳 null，改由 utterance.lang 讓瀏覽器自行挑選。
  */
-const pickTaiwanVoice = (): SpeechSynthesisVoice | null => {
+const pickVoice = (lang: 'zh-TW' | 'en-US'): SpeechSynthesisVoice | null => {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
   const voices = window.speechSynthesis.getVoices();
   if (!voices || voices.length === 0) return null;
 
+  if (lang === 'en-US') {
+    const enUs = voices.filter(v => /^en[-_]us$/i.test(v.lang));
+    const pool = enUs.length > 0 ? enUs : voices.filter(v => v.lang.toLowerCase().startsWith('en'));
+    if (pool.length === 0) return null;
+    const female = pool.find(v =>
+      /samantha|zira|aria|jenny|michelle|google us english|female/i.test(v.name)
+    );
+    return female || pool[0];
+  }
+
   const isZhTw = (v: SpeechSynthesisVoice) =>
     /^zh[-_]tw$/i.test(v.lang) || v.lang.toLowerCase().includes('zh-tw') || v.lang.toLowerCase().includes('zh_tw');
 
-  // 優先挑選台灣繁中且偏自然溫柔的女聲（如 Google 國語（臺灣）、Meijia、HsiaoChen）
   const twVoices = voices.filter(isZhTw);
   if (twVoices.length > 0) {
-    const preferred = twVoices.find(v =>
-      /meijia|hsiaochen|hsiaoyu|google|taiwan|臺灣|台灣|國語/i.test(v.name)
-    );
+    // 台灣女聲優先，其次 Google 國語（臺灣）等台灣語音
+    const female = twVoices.find(v => /meijia|hsiaochen|hsiaoyu/i.test(v.name));
+    if (female) return female;
+    const preferred = twVoices.find(v => /google|taiwan|臺灣|台灣|國語/i.test(v.name));
     return preferred || twVoices[0];
   }
 
@@ -104,6 +146,33 @@ const pickTaiwanVoice = (): SpeechSynthesisVoice | null => {
 
   const anyZh = voices.find(v => v.lang.toLowerCase().startsWith('zh'));
   return anyZh || null;
+};
+
+/**
+ * 把中英混雜文字切段：英文單字／句子用 en-US 唸，其餘用 zh-TW 唸。
+ * 例：「「狗」的英文是什麼？選項A，dog」→ zh 段 + en 段（A）+ zh 段 + en 段（dog）。
+ */
+const splitSpeechSegments = (
+  cleanedText: string,
+  lang: SpeechLang
+): { text: string; lang: 'zh-TW' | 'en-US' }[] => {
+  if (lang === 'en-US') return [{ text: cleanedText, lang: 'en-US' }];
+  const segments: { text: string; lang: 'zh-TW' | 'en-US' }[] = [];
+  const latinRun = /[A-Za-z]+(?:['’\-][A-Za-z]+)*(?:\s+[A-Za-z]+(?:['’\-][A-Za-z]+)*)*/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = latinRun.exec(cleanedText)) !== null) {
+    if (match.index > lastIndex) {
+      segments.push({ text: cleanedText.slice(lastIndex, match.index), lang: 'zh-TW' });
+    }
+    segments.push({ text: match[0], lang: 'en-US' });
+    lastIndex = match.index + match[0].length;
+  }
+  if (lastIndex < cleanedText.length) {
+    segments.push({ text: cleanedText.slice(lastIndex), lang: 'zh-TW' });
+  }
+  const usable = segments.filter(seg => /[\p{L}\p{N}]/u.test(seg.text));
+  return usable.length > 0 ? usable : [{ text: cleanedText, lang: 'zh-TW' }];
 };
 
 /**
@@ -137,12 +206,14 @@ export const stopSpeech = (): void => {
 };
 
 /**
- * 使用瀏覽器內建繁體中文語音朗讀（zh-TW, rate ~0.9, 音調自然柔和）
+ * 使用瀏覽器內建語音朗讀：中文 zh-TW 慢速（rate 0.85、台灣女聲優先），
+ * 英文片段 en-US（rate 0.8），中英混雜時自動分段依序唸。
  */
 const speakWithBrowserSynthesis = (
   cleanedText: string,
   sessionId: number,
-  callbacks?: { onStart?: () => void; onEnd?: () => void }
+  callbacks?: { onStart?: () => void; onEnd?: () => void },
+  options?: SpeakOptions
 ): Promise<boolean> => {
   return new Promise(resolve => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window) || !cleanedText) {
@@ -155,18 +226,9 @@ const speakWithBrowserSynthesis = (
       // 開始新朗讀前務必先 cancel，避免重疊或尾端殘留雜訊
       window.speechSynthesis.cancel();
 
-      const utterance = new SpeechSynthesisUtterance(cleanedText);
-      utterance.lang = 'zh-TW';
-      utterance.rate = 0.9;
-      utterance.pitch = 1.05;
-      utterance.volume = 1;
-
-      const selectedVoice = pickTaiwanVoice();
-      if (selectedVoice) {
-        utterance.voice = selectedVoice;
-      }
-
+      const segments = splitSpeechSegments(cleanedText, options?.lang ?? 'auto');
       let finished = false;
+      let remaining = segments.length;
       const finish = (ok: boolean) => {
         if (finished) return;
         finished = true;
@@ -175,25 +237,43 @@ const speakWithBrowserSynthesis = (
         }
         resolve(ok);
       };
-
-      utterance.onstart = () => {
-        if (sessionId === activeSessionId) {
-          callbacks?.onStart?.();
-        }
+      const segmentDone = () => {
+        remaining -= 1;
+        if (remaining <= 0) finish(true);
       };
 
-      utterance.onend = () => finish(true);
-      utterance.onerror = () => finish(false);
+      segments.forEach((segment, index) => {
+        const utterance = new SpeechSynthesisUtterance(segment.text);
+        utterance.lang = segment.lang;
+        utterance.rate = options?.rate ?? (segment.lang === 'en-US' ? 0.8 : 0.85);
+        utterance.pitch = segment.lang === 'en-US' ? 1 : 1.05;
+        utterance.volume = 1;
+
+        const selectedVoice = pickVoice(segment.lang);
+        if (selectedVoice) {
+          utterance.voice = selectedVoice;
+        }
+
+        if (index === 0) {
+          utterance.onstart = () => {
+            if (sessionId === activeSessionId) {
+              callbacks?.onStart?.();
+            }
+          };
+        }
+        utterance.onend = segmentDone;
+        utterance.onerror = segmentDone;
+
+        window.speechSynthesis.speak(utterance);
+      });
 
       // 安全保護：避免部分行動瀏覽器未觸發 onend 導致狀態永久卡住
-      const estimatedMs = Math.max(4000, Math.min(30000, cleanedText.length * 420 + 2500));
+      const estimatedMs = Math.max(4000, Math.min(45000, cleanedText.length * 500 + 3000));
       setTimeout(() => {
         if (!finished && !window.speechSynthesis.speaking) {
           finish(true);
         }
       }, estimatedMs);
-
-      window.speechSynthesis.speak(utterance);
     } catch {
       callbacks?.onEnd?.();
       resolve(false);
@@ -352,7 +432,8 @@ const playCachedAudioUrl = (
  */
 export const speakText = async (
   rawText: string,
-  callbacks?: { onStart?: () => void; onEnd?: () => void }
+  callbacks?: { onStart?: () => void; onEnd?: () => void },
+  options?: SpeakOptions
 ): Promise<void> => {
   const cleanedText = sanitizeTextForSpeech(rawText);
   if (!cleanedText) {
@@ -364,9 +445,11 @@ export const speakText = async (
   stopSpeech();
   const sessionId = activeSessionId;
 
-  // 預設模式：直接使用瀏覽器內建 zh-TW 語音（零 API 消耗）
-  if (!isAiTtsEnabled()) {
-    await speakWithBrowserSynthesis(cleanedText, sessionId, callbacks);
+  // 預設模式：直接使用瀏覽器內建語音（零 API 消耗）。
+  // 題目朗讀（有指定 lang）與含英文的文字也走瀏覽器語音，
+  // 確保英文用 en-US、中文用台灣女聲慢速唸，不被 AI 語音唸成中文腔。
+  if (!isAiTtsEnabled() || options?.lang !== undefined || /[A-Za-z]/.test(cleanedText)) {
+    await speakWithBrowserSynthesis(cleanedText, sessionId, callbacks, options);
     return;
   }
 
@@ -393,5 +476,5 @@ export const speakText = async (
   }
 
   // AI 語音失敗、逾時或超額：自動降級改用瀏覽器內建語音，不中斷作答
-  await speakWithBrowserSynthesis(cleanedText, sessionId, callbacks);
+  await speakWithBrowserSynthesis(cleanedText, sessionId, callbacks, options);
 };
