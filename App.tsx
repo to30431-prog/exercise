@@ -23,11 +23,14 @@ import {
   applySyncedCardIds,
   collectCustomUnlockedIds,
   ELF_ISLAND_ORIGINS,
+  hasIslandTarget,
   isCloudCustomCard,
   loadPendingSyncedIds,
   parseCardSyncMessage,
   postToIsland,
+  rememberIslandWindow,
   savePendingSyncedIds,
+  shouldSendCollection,
 } from './services/cardCollectionSync';
 import {
   fetchCloudCards,
@@ -142,6 +145,9 @@ const App: React.FC = () => {
   // 精靈島收藏同步：共用帳本在島上 Firebase 存檔，教室只交換自製卡 ID。
   const academyStateRef = useRef(academyState);
   academyStateRef.current = academyState;
+  // 島上已知收藏與上次送出的收藏，用來判斷要不要再送、避免訊息迴圈。
+  const islandKnownIdsRef = useRef<string[]>([]);
+  const lastSentIdsKeyRef = useRef('');
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -150,6 +156,8 @@ const App: React.FC = () => {
       if (!message || message.source !== 'island' || message.kind !== 'collection') {
         return;
       }
+      // 記住島上視窗本身，之後都回覆這個視窗，不依賴 opener。
+      rememberIslandWindow(event.source, event.origin);
       savePendingSyncedIds(message.collectedCardIds);
       const localIds = collectCustomUnlockedIds(
         academyStateRef.current.gachaCards
@@ -161,13 +169,20 @@ const App: React.FC = () => {
       const union = Array.from(
         new Set([...localIds, ...message.collectedCardIds])
       );
+      islandKnownIdsRef.current = union;
       // 本機有島上還不知道的收藏（例如寶可夢11）才回傳，避免訊息迴圈。
-      if (union.length !== message.collectedCardIds.length) {
+      if (shouldSendCollection(localIds, message.collectedCardIds)) {
+        lastSentIdsKeyRef.current = [...union].sort().join(',');
         postToIsland('collection', union);
       }
     };
     window.addEventListener('message', onMessage);
-    postToIsland('ready', []);
+    // ready 直接帶本機自製收藏，島上收到就會聯集合併，
+    // 不必等後續 collection 訊息，時序錯過也不會斷。
+    postToIsland(
+      'ready',
+      collectCustomUnlockedIds(academyStateRef.current.gachaCards)
+    );
     return () => window.removeEventListener('message', onMessage);
   }, [commitAcademyState]);
 
@@ -183,6 +198,18 @@ const App: React.FC = () => {
       }));
     }
   }, [academyState.gachaCards, commitAcademyState]);
+
+  // 卡池雲端合併或抽卡讓收藏變化後，若已知島上視窗就主動送最新收藏；
+  // 與島上已知或上次送出的相同就不送，避免訊息迴圈。
+  useEffect(() => {
+    if (!hasIslandTarget()) return;
+    const localIds = collectCustomUnlockedIds(academyState.gachaCards);
+    const key = [...localIds].sort().join(',');
+    if (!key || key === lastSentIdsKeyRef.current) return;
+    if (!shouldSendCollection(localIds, islandKnownIdsRef.current)) return;
+    lastSentIdsKeyRef.current = key;
+    postToIsland('collection', localIds);
+  }, [academyState.gachaCards]);
 
   const showTemporaryBanner = useCallback((msg: string) => {
     setBannerNotice(msg);
