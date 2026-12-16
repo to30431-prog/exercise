@@ -3,7 +3,6 @@ import { GRADE2_QUESTIONS } from "../src/data/grade2Questions";
 import { speakText, fetchAiTtsAudioUrl, isAiTtsEnabled } from "../src/services/speechService";
 
 export const ANSWERED_IDS_KEY = 'yuchen_answered_ids';
-export const MAGIC_ENERGY_KEY = 'yuchen_magic_energy';
 export const GACHA_CARDS_KEY = 'yuchen_gacha_cards_v1';
 export const REWARD_CARDS_KEY = 'yuchen_reward_cards_v1';
 export const CUSTOM_QUESTIONS_KEY = 'yuchen_custom_questions_v1';
@@ -174,31 +173,6 @@ export const DEFAULT_REWARD_CARDS: RewardCardItem[] = [
     pendingRedeem: false
   }
 ];
-
-// 魔法能量點數讀寫（預設給雨晨 240 點魔法能量；抽獎去精靈島獎勵櫃台混抽）
-export const getMagicEnergy = (): number => {
-  try {
-    const raw = localStorage.getItem(MAGIC_ENERGY_KEY);
-    if (raw === null) {
-      localStorage.setItem(MAGIC_ENERGY_KEY, '240');
-      return 240;
-    }
-    const parsed = parseInt(raw, 10);
-    return isNaN(parsed) ? 240 : parsed;
-  } catch {
-    return 240;
-  }
-};
-
-export const setMagicEnergy = (points: number): number => {
-  const safePoints = Math.max(0, Math.round(points));
-  try {
-    localStorage.setItem(MAGIC_ENERGY_KEY, String(safePoints));
-  } catch (e) {
-    console.error("Failed to save magic energy:", e);
-  }
-  return safePoints;
-};
 
 // 讀取與儲存庫洛米/首飾抽獎卡片庫
 export const getGachaCards = (): GachaCard[] => {
@@ -610,7 +584,6 @@ export interface AppraisalReport {
   itemTitle: string;
   rarity: string;
   score: number;
-  bonusPoints: number;
   comment: string;
 }
 
@@ -637,8 +610,7 @@ export const appraiseMagicItem = async (
       itemTitle: title ? `✨ 皇家璀璨・${title}` : "✨ 星光奇蹟魔法秘寶",
       rarity: "SSR 傳說神話級",
       score: 98,
-      bonusPoints: 30,
-      comment: "哇！露娜老師感受到滿滿的魔法能量！色彩和線條都超級有創意，真是一件獨一無二的傳說級寶物！💖"
+      comment: "哇！露娜老師感受到滿滿的魔法光芒！色彩和線條都超級有創意，真是一件獨一無二的傳說級寶物！💖"
     };
   }
 };

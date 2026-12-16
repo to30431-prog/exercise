@@ -160,8 +160,7 @@ app.post("/api/appraise-item", async (req, res) => {
 1. itemTitle: 為這個作品取一個閃亮的魔法稱號（例如：「星光彩虹獨角獸之畫」、「傳說級庫洛米闇黑徽章」）
 2. rarity: 鑑定等級，必須為 "SSR 傳說神話級"、"SR 璀璨星光級" 或 "R 皇家魔法級"
 3. score: 90 到 100 之間的魔法分數
-4. bonusPoints: 獎勵的魔法能量點數（20 到 50 之間）
-5. comment: 50字以內，具體誇獎圖片裡的顏色、線條、可愛細節或創意，讓雨晨超有成就感！`
+4. comment: 50字以內，具體誇獎圖片裡的顏色、線條、可愛細節或創意，讓雨晨超有成就感！`
             }
           ]
         },
@@ -173,10 +172,9 @@ app.post("/api/appraise-item", async (req, res) => {
               itemTitle: { type: Type.STRING },
               rarity: { type: Type.STRING },
               score: { type: Type.NUMBER },
-              bonusPoints: { type: Type.NUMBER },
               comment: { type: Type.STRING }
             },
-            required: ['itemTitle', 'rarity', 'score', 'bonusPoints', 'comment']
+            required: ['itemTitle', 'rarity', 'score', 'comment']
           }
         }
       });
@@ -191,8 +189,7 @@ app.post("/api/appraise-item", async (req, res) => {
         itemTitle: title ? `✨ 皇家璀璨・${title}` : "✨ 星光奇蹟魔法秘寶",
         rarity: "SSR 傳說神話級",
         score: 98,
-        bonusPoints: 30,
-        comment: "哇！露娜老師感受到滿滿的魔法能量！色彩和線條都超級有創意，真是一件獨一無二的傳說級寶物！💖"
+        comment: "哇！露娜老師感受到滿滿的魔法光芒！色彩和線條都超級有創意，真是一件獨一無二的傳說級寶物！💖"
       }
     });
   }

@@ -13,7 +13,6 @@ import {
   DEFAULT_GACHA_CARDS,
   DEFAULT_REWARD_CARDS,
   ANSWERED_IDS_KEY,
-  MAGIC_ENERGY_KEY,
   GACHA_CARDS_KEY,
   REWARD_CARDS_KEY,
   CUSTOM_QUESTIONS_KEY,
@@ -84,7 +83,6 @@ export const loadMagicAcademyState = (): MagicAcademyState => {
       const parsed = JSON.parse(rawUnified) as Partial<MagicAcademyState>;
       const migrated: MagicAcademyState = {
         version: 1,
-        energy: typeof parsed.energy === 'number' ? parsed.energy : 240,
         coins: typeof parsed.coins === 'number' ? parsed.coins : 180,
         gachaCards: Array.isArray(parsed.gachaCards) && parsed.gachaCards.length > 0
           ? parsed.gachaCards
@@ -109,8 +107,6 @@ export const loadMagicAcademyState = (): MagicAcademyState => {
     }
 
     // 首次建立集中式狀態：自動匯入舊有分散 keys 的資料，確保雨晨既有紀錄零遺失
-    const legacyEnergyRaw = localStorage.getItem(MAGIC_ENERGY_KEY);
-    const legacyEnergy = legacyEnergyRaw !== null ? parseInt(legacyEnergyRaw, 10) : 240;
     const legacyGachaCards = safeParseJson<GachaCard[]>(
       localStorage.getItem(GACHA_CARDS_KEY),
       DEFAULT_GACHA_CARDS
@@ -134,7 +130,6 @@ export const loadMagicAcademyState = (): MagicAcademyState => {
 
     const initialState: MagicAcademyState = {
       version: 1,
-      energy: isNaN(legacyEnergy) ? 240 : legacyEnergy,
       coins: 180, // 初始贈送 180 枚學院星星幣（可用於未來精靈島裝飾與換裝）
       gachaCards: legacyGachaCards.length > 0 ? legacyGachaCards : DEFAULT_GACHA_CARDS,
       gachaHistory: [],
@@ -153,7 +148,6 @@ export const loadMagicAcademyState = (): MagicAcademyState => {
     console.error('Failed to load magicAcademyState:', e);
     return {
       version: 1,
-      energy: 240,
       coins: 180,
       gachaCards: DEFAULT_GACHA_CARDS,
       gachaHistory: [],
@@ -171,7 +165,6 @@ export const loadMagicAcademyState = (): MagicAcademyState => {
 // 同步回寫舊有 localStorage keys，確保題庫防重複與外部模組相容
 const syncLegacyKeys = (state: MagicAcademyState) => {
   try {
-    localStorage.setItem(MAGIC_ENERGY_KEY, String(state.energy));
     localStorage.setItem(GACHA_CARDS_KEY, JSON.stringify(state.gachaCards));
     localStorage.setItem(REWARD_CARDS_KEY, JSON.stringify(state.rewardCards));
     localStorage.setItem(ANSWERED_IDS_KEY, JSON.stringify(state.answeredIds));
@@ -185,7 +178,6 @@ const syncLegacyKeys = (state: MagicAcademyState) => {
 export const saveMagicAcademyState = (state: MagicAcademyState): MagicAcademyState => {
   const normalized: MagicAcademyState = {
     ...state,
-    energy: Math.max(0, Math.round(state.energy)),
     coins: Math.max(0, Math.round(state.coins)),
   };
   try {

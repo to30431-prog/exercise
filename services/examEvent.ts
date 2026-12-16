@@ -4,7 +4,7 @@ import { ELF_ISLAND_ORIGINS, postMessageToIsland } from './cardCollectionSync';
 // 精靈島考試事件 v1：完成一輪 5 題批改後通知開啟教室的精靈島視窗。
 // 只送往精靈島正式版與本機開發 origin（嚴格 targetOrigin，不用 '*'）。
 // 同一輪以題目+作答簽名在本機記下 eventId，重送沿用同一個 eventId，
-// 島上以 eventId 去重，不會重複發獎勵。能量/獎金結算仍在教室端，不變。
+// 島上以 eventId 去重，不會重複發獎勵。獎金結算仍在教室端，不變。
 
 export const EXAM_COMPLETE_TYPE = 'elf-island-exam-complete-v1';
 const SENT_KEY = 'elfIslandExamSentV1';

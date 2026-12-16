@@ -496,13 +496,6 @@ const App: React.FC = () => {
     setActiveTab(tabId);
   };
 
-  const handleUpdateEnergy = (newEnergy: number) => {
-    commitAcademyState(prev => ({
-      ...prev,
-      energy: newEnergy,
-    }));
-  };
-
   // 家長後台卡池管理（上傳/審核/刪除）更新卡片清單；抽卡已移到精靈島
   // 獎勵櫃台混抽，教室不再產生抽卡紀錄，舊 gachaHistory 保留顯示。
   const handleUpdateGachaCards = (cards: GachaCard[]) => {
@@ -704,7 +697,6 @@ const App: React.FC = () => {
       <main className="w-full flex-1 flex flex-col items-center">
         {activeTab === 'jewelry' && (
           <JewelryBoxTab
-            magicEnergy={academyState.energy}
             coins={academyState.coins}
             gachaCards={academyState.gachaCards}
             gachaHistory={academyState.gachaHistory}
@@ -723,15 +715,13 @@ const App: React.FC = () => {
 
         {activeTab === 'challenge' && (
           <ClassroomQuizEngine
-            magicEnergy={academyState.energy}
             coins={academyState.coins}
             playerProfile={academyState.playerProfile}
             companionPet={academyState.companionPet}
             wrongQuestionsCount={academyState.wrongQuestions.length}
-            onCompleteRound={({ earnedEnergy, earnedCoins, earnedPetExp, wrongItems, correctIds }) => {
+            onCompleteRound={({ earnedCoins, earnedPetExp, wrongItems, correctIds }) => {
               commitAcademyState(prev => ({
                 ...prev,
-                energy: prev.energy + earnedEnergy,
                 coins: prev.coins + earnedCoins,
                 answeredIds: getAnsweredIds(),
                 // 本輪答錯的記入錯題本（帶時間/輪次供間隔重出）；
@@ -743,10 +733,9 @@ const App: React.FC = () => {
                 companionPet: addCompanionExp(prev.companionPet, earnedPetExp),
               }));
             }}
-            onCorrectMistake={({ questionId, earnedEnergy, earnedCoins, earnedPetExp }) => {
+            onCorrectMistake={({ questionId, earnedCoins, earnedPetExp }) => {
               commitAcademyState(prev => ({
                 ...prev,
-                energy: prev.energy + earnedEnergy,
                 coins: prev.coins + earnedCoins,
                 wrongQuestions: resolveWrongQuestion(prev.wrongQuestions, questionId),
                 companionPet: addCompanionExp(prev.companionPet, earnedPetExp),
@@ -761,15 +750,6 @@ const App: React.FC = () => {
 
         {activeTab === 'appraiser' && (
           <AppraiserTab
-            magicEnergy={academyState.energy}
-            onUpdateEnergy={newEnergy => {
-              const delta = Math.max(0, newEnergy - academyState.energy);
-              commitAcademyState(prev => ({
-                ...prev,
-                energy: newEnergy,
-                coins: prev.coins + Math.round(delta * 0.5),
-              }));
-            }}
             savedArtworks={academyState.savedArtworks}
             initialArtwork={appraiserDraftArtwork}
             onSubmitForParentReview={handleSubmitCardForParentReview}
@@ -792,8 +772,6 @@ const App: React.FC = () => {
 
         {activeTab === 'parent' && (
           <ParentAdminTab
-            magicEnergy={academyState.energy}
-            onUpdateEnergy={handleUpdateEnergy}
             gachaCards={academyState.gachaCards}
             onUpdateGachaCards={cards => handleUpdateGachaCards(cards)}
             rewardCards={academyState.rewardCards}

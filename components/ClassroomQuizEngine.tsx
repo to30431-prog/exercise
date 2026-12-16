@@ -286,13 +286,11 @@ const getTopicBadgeLabel = (problem?: MathProblem): string => {
 };
 
 export interface ClassroomQuizEngineProps {
-  magicEnergy: number;
   coins: number;
   playerProfile: PlayerProfile;
   companionPet: CompanionPet;
   wrongQuestionsCount: number;
   onCompleteRound: (payload: {
-    earnedEnergy: number;
     earnedCoins: number;
     earnedPetExp: number;
     wrongItems: Omit<WrongQuestionRecord, 'wrongCount' | 'lastWrongAt'>[];
@@ -300,7 +298,6 @@ export interface ClassroomQuizEngineProps {
   }) => void;
   onCorrectMistake: (payload: {
     questionId: string;
-    earnedEnergy: number;
     earnedCoins: number;
     earnedPetExp: number;
   }) => void;
@@ -311,7 +308,6 @@ export interface ClassroomQuizEngineProps {
 }
 
 const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
-  magicEnergy,
   coins,
   playerProfile,
   companionPet,
@@ -329,7 +325,6 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [loading, setLoading] = useState(false);
   const [correctCount, setCorrectCount] = useState(0);
-  const [lastEarnedEnergy, setLastEarnedEnergy] = useState(0);
   const [lastEarnedCoins, setLastEarnedCoins] = useState(0);
   const [feedback, setFeedback] = useState<string>('');
   const [mascotEmotion, setMascotEmotion] = useState<'idle' | 'happy' | 'thinking' | 'wrong'>('idle');
@@ -727,11 +722,9 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
       const totalRight = graded.filter(p => p.status === 'correct').length;
       setCorrectCount(totalRight);
 
-      // 每答對 1 題獲得 20 點魔法能量 + 15 枚學院星星幣 + 20 點隨行精靈經驗
-      const earnedEnergy = totalRight * 20;
+      // 每答對 1 題獲得 15 枚學院星星幣 + 20 點隨行精靈經驗
       const earnedCoins = totalRight * 15;
       const earnedPetExp = totalRight * 20;
-      setLastEarnedEnergy(earnedEnergy);
       setLastEarnedCoins(earnedCoins);
 
       const wrongItems = graded
@@ -746,7 +739,6 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
         }));
 
       onCompleteRound({
-        earnedEnergy,
         earnedCoins,
         earnedPetExp,
         wrongItems,
@@ -767,7 +759,7 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
 
       if (totalRight > 0) {
         onShowBanner(
-          `🎉 答對 ${totalRight} 題！獲得 +${earnedEnergy} 魔法能量 ＆ +${earnedCoins} 學院星星幣 ✨`
+          `🎉 答對 ${totalRight} 題！獲得 +${earnedCoins} 學院星星幣 ✨`
         );
       }
 
@@ -795,15 +787,13 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
       setCorrectionMode(null);
       setMascotEmotion('happy');
 
-      setLastEarnedEnergy(prev => prev + 20);
       setLastEarnedCoins(prev => prev + 15);
       onCorrectMistake({
         questionId: targetProblem.id,
-        earnedEnergy: 20,
         earnedCoins: 15,
         earnedPetExp: 20,
       });
-      onShowBanner('✨ 訂正成功！額外補給 +20 魔法能量 ＆ +15 學院星星幣！');
+      onShowBanner('✨ 訂正成功！額外補給 +15 學院星星幣！');
     } else {
       setMascotEmotion('wrong');
       onShowBanner('💡 差一點點喔！再仔細想想看～');
@@ -876,23 +866,13 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
   if (screen === 'Home') {
     return (
       <div className="z-10 w-full max-w-4xl mx-auto flex flex-col items-center space-y-3.5">
-        {/* 精簡版 3D 卡通頂部標題區 + 魔法能量 + 學院獎金(星星幣) + 輕量角色&精靈入口 */}
+        {/* 精簡版 3D 卡通頂部標題區 + 學院獎金(星星幣) + 輕量角色&精靈入口 */}
         <header className="w-full flex flex-col items-center text-center space-y-1.5 pt-0.5">
           <div className="flex flex-wrap items-center justify-center gap-2">
             <div className="toy-badge-3d inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-pink-600 font-black text-xs">
               <Award size={14} className="text-amber-500 shrink-0" />
               <span>台灣 108 課綱 · 小二題庫</span>
             </div>
-
-            <button
-              type="button"
-              onClick={onOpenJewelryBox}
-              className="toy-badge-3d inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-purple-700 font-black text-xs cursor-pointer hover:scale-105 transition-transform"
-              title="前往首飾盒看收藏；抽獎去精靈島獎勵櫃台混抽"
-            >
-              <Gem size={14} className="text-pink-500 shrink-0" fill="currentColor" />
-              <span className="tabular-nums">能量：{magicEnergy} 點</span>
-            </button>
 
             <button
               type="button"
@@ -936,7 +916,7 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
                 雨晨魔法教室
               </h1>
               <p className="text-purple-700 font-black text-xs sm:text-sm mt-0.5">
-                點選科目卡片直接挑戰，累積能量抽庫洛米卡、賺取精靈島星星幣！🧚‍♀️
+                點選科目卡片直接挑戰，賺取精靈島星星幣，抽卡去精靈島獎勵櫃台！🧚‍♀️
               </p>
             </div>
           </div>
@@ -1096,7 +1076,7 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
                 <ClipboardCheck size={30} className="text-pink-600" /> 魔法批改完成！
               </h2>
               <p className="text-xs sm:text-sm font-black text-purple-700">
-                本回獲得 +{lastEarnedEnergy} 能量 ＆ +{lastEarnedCoins} 星星幣（隨行精靈 {companionPet.name} Lv.{companionPet.level}）✨
+                本回獲得 +{lastEarnedCoins} 星星幣（隨行精靈 {companionPet.name} Lv.{companionPet.level}）✨
               </p>
             </div>
           </div>
@@ -1470,7 +1450,7 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
                   })}
                 </div>
                 <p className="text-center text-slate-500 font-bold text-xs sm:text-sm pt-1">
-                  ✨ 每答對 1 題可同時獲得 +20 點魔法能量 ＆ +15 枚精靈島星星幣 ✨
+                  ✨ 每答對 1 題可獲得 +15 枚精靈島星星幣 ✨
                 </p>
               </div>
             ) : (
