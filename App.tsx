@@ -20,6 +20,16 @@ import {
 } from './services/academyStateService';
 import { getAnsweredIds } from './services/geminiService';
 import {
+  applySyncedCardIds,
+  collectCustomUnlockedIds,
+  ELF_ISLAND_ORIGINS,
+  isCloudCustomCard,
+  loadPendingSyncedIds,
+  parseCardSyncMessage,
+  postToIsland,
+  savePendingSyncedIds,
+} from './services/cardCollectionSync';
+import {
   fetchCloudCards,
   getCachedCloudCards,
   mergeCloudAndLocalCards,
@@ -128,6 +138,51 @@ const App: React.FC = () => {
     },
     []
   );
+
+  // 精靈島收藏同步：共用帳本在島上 Firebase 存檔，教室只交換自製卡 ID。
+  const academyStateRef = useRef(academyState);
+  academyStateRef.current = academyState;
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (!ELF_ISLAND_ORIGINS.has(event.origin)) return;
+      const message = parseCardSyncMessage(event.data);
+      if (!message || message.source !== 'island' || message.kind !== 'collection') {
+        return;
+      }
+      savePendingSyncedIds(message.collectedCardIds);
+      const localIds = collectCustomUnlockedIds(
+        academyStateRef.current.gachaCards
+      );
+      commitAcademyState(prev => ({
+        ...prev,
+        gachaCards: applySyncedCardIds(prev.gachaCards, message.collectedCardIds),
+      }));
+      const union = Array.from(
+        new Set([...localIds, ...message.collectedCardIds])
+      );
+      // 本機有島上還不知道的收藏（例如寶可夢11）才回傳，避免訊息迴圈。
+      if (union.length !== message.collectedCardIds.length) {
+        postToIsland('collection', union);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    postToIsland('ready', []);
+    return () => window.removeEventListener('message', onMessage);
+  }, [commitAcademyState]);
+
+  // 卡池雲端清單較晚載入時，把先收到的同步 ID 補套用到首飾盒。
+  useEffect(() => {
+    const pending = loadPendingSyncedIds();
+    if (pending.length === 0) return;
+    const applied = applySyncedCardIds(academyState.gachaCards, pending);
+    if (applied !== academyState.gachaCards) {
+      commitAcademyState(prev => ({
+        ...prev,
+        gachaCards: applySyncedCardIds(prev.gachaCards, pending),
+      }));
+    }
+  }, [academyState.gachaCards, commitAcademyState]);
 
   const showTemporaryBanner = useCallback((msg: string) => {
     setBannerNotice(msg);
@@ -299,6 +354,10 @@ const App: React.FC = () => {
         ? appendGachaHistory(prev.gachaHistory, drawnCard)
         : prev.gachaHistory,
     }));
+    // 教室抽到自製卡時即時同步回精靈島卡冊（系統預設卡不送）。
+    if (drawnCard && isCloudCustomCard(drawnCard)) {
+      postToIsland('collection', collectCustomUnlockedIds(cards));
+    }
   };
 
   const handleUpdateRewardCards = (rewards: RewardCardItem[]) => {
