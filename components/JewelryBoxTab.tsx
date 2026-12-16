@@ -13,7 +13,6 @@ import {
 import { countWishByTemplate } from '../services/wishCardSync';
 import {
   Gem,
-  Gift,
   Sparkles,
   Crown,
   CheckCircle2,
@@ -29,10 +28,8 @@ import {
 interface JewelryBoxTabProps {
   magicEnergy: number;
   coins: number;
-  onUpdateEnergy: (newEnergy: number) => void;
   gachaCards: GachaCard[];
   gachaHistory: GachaHistoryEntry[];
-  onUpdateGachaCards: (cards: GachaCard[], drawnCard?: GachaCard) => void;
   rewardCards: RewardCardItem[]; // 家長自訂願望定義（內建五種已遷移為願望卡）
   wishRecords: WishCardRecord[];
   wishHistoryRedeemed: Record<string, number>;
@@ -48,10 +45,8 @@ interface JewelryBoxTabProps {
 const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
   magicEnergy,
   coins,
-  onUpdateEnergy,
   gachaCards,
   gachaHistory,
-  onUpdateGachaCards,
   rewardCards,
   wishRecords,
   wishHistoryRedeemed,
@@ -63,9 +58,7 @@ const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
   lastCloudSyncTime,
   onSyncCloudPool,
 }) => {
-  const [subTab, setSubTab] = useState<'gacha' | 'kuromi' | 'rewards'>('gacha');
-  const [isOpeningBox, setIsOpeningBox] = useState(false);
-  const [drawnCard, setDrawnCard] = useState<GachaCard | null>(null);
+  const [subTab, setSubTab] = useState<'kuromi' | 'rewards'>('kuromi');
   const [previewCard, setPreviewCard] = useState<GachaCard | null>(null);
   const [filterSeries, setFilterSeries] = useState<'all' | 'kuromi' | 'jewelry' | 'custom'>('all');
 
@@ -86,44 +79,9 @@ const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
     return url;
   };
 
-  // 僅保留 approved === true 的卡片供雨晨抽獎
+  // 僅保留 approved === true 的卡片供收藏顯示（抽卡在精靈島獎勵櫃台混抽）
   const approvedPool = gachaCards.filter(c => c.approved === true);
   const unlockedCards = gachaCards.filter(c => c.unlocked && c.approved === true);
-
-  const handleOpenMysteryBox = () => {
-    if (magicEnergy < 100) {
-      onShowBanner('💡 魔法能量還差一點點喔！去「綜合挑戰」答題就能獲得能量 ✨');
-      return;
-    }
-    if (approvedPool.length === 0) {
-      onShowBanner('💡 目前抽獎箱還沒有已審核的卡片，請爸媽到「家長後台」開啟喔！');
-      return;
-    }
-
-    setIsOpeningBox(true);
-    setDrawnCard(null);
-    onUpdateEnergy(magicEnergy - 100);
-
-    setTimeout(() => {
-      const lockedPool = approvedPool.filter(c => !c.unlocked);
-      const targetPool = lockedPool.length > 0 ? lockedPool : approvedPool;
-      const picked = targetPool[Math.floor(Math.random() * targetPool.length)];
-
-      const nowStr = new Date().toLocaleDateString('zh-TW', { month: 'short', day: 'numeric' });
-      const updatedCard: GachaCard = {
-        ...picked,
-        unlocked: true,
-        unlockedCount: (picked.unlockedCount || 0) + 1,
-        unlockedAt: picked.unlockedAt || nowStr,
-      };
-      const updated = gachaCards.map(c => (c.id === picked.id ? updatedCard : c));
-
-      onUpdateGachaCards(updated, updatedCard);
-      setDrawnCard(updatedCard);
-      setIsOpeningBox(false);
-      onShowBanner(`🎉 恭喜雨晨抽中【${picked.title}】！`);
-    }, 900);
-  };
 
   // 願望卡券包：只能在精靈島混抽抽到，教室不再用魔法能量兌換。
   const wishCounts = countWishByTemplate(wishRecords);
@@ -259,6 +217,9 @@ const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
               <p className="text-xs sm:text-sm font-bold text-slate-600">
                 收集庫洛米卡片、閃亮珠寶與願望獎勵卡 ✨
               </p>
+              <p className="text-xs sm:text-sm font-black text-pink-600">
+                🎁 抽獎去精靈島獎勵櫃台混抽喔！
+              </p>
             </div>
           </div>
 
@@ -289,7 +250,7 @@ const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
         {/* 輕量雲端卡池手動刷新與台北最後同步時間 */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-pink-100/80">
           <span className="text-xs font-bold text-slate-500">
-            ☁️ 雲端抽獎卡池：{lastCloudSyncTime ? `最後同步（台北時間）${lastCloudSyncTime}` : '尚未同步雲端卡池'}
+            ☁️ 雲端卡片庫：{lastCloudSyncTime ? `最後同步（台北時間）${lastCloudSyncTime}` : '尚未同步雲端卡池'}
           </span>
           <button
             type="button"
@@ -298,24 +259,13 @@ const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
             className="px-3.5 py-1.5 rounded-full bg-purple-100 hover:bg-purple-200 text-purple-800 font-black text-xs flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
           >
             <RefreshCw size={13} className={isSyncingCloud ? 'animate-spin' : ''} />
-            <span>{isSyncingCloud ? '同步雲端卡池中...' : '🔄 同步最新卡池'}</span>
+            <span>{isSyncingCloud ? '同步雲端卡片庫中...' : '🔄 同步最新卡池'}</span>
           </button>
         </div>
       </div>
 
-      {/* 三大子分頁切換按鈕：抽獎箱 / 庫洛米與珠寶卡片庫 / 願望獎勵卡 */}
-      <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
-        <button
-          type="button"
-          onClick={() => setSubTab('gacha')}
-          className={`${
-            subTab === 'gacha' ? 'toy-card-3d-active text-amber-900' : 'toy-card-3d text-slate-700'
-          } py-3 px-3 rounded-2xl font-black text-sm sm:text-base flex items-center justify-center gap-1.5 cursor-pointer`}
-        >
-          <Gift size={18} className="text-pink-500 shrink-0" />
-          <span>魔法抽獎箱</span>
-        </button>
-
+      {/* 子分頁切換按鈕：庫洛米與珠寶卡片庫 / 願望獎勵卡（抽卡已移到精靈島獎勵櫃台） */}
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
         <button
           type="button"
           onClick={() => setSubTab('kuromi')}
@@ -339,191 +289,7 @@ const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
         </button>
       </div>
 
-      {/* 子分頁 1：首飾盒抽獎箱（100點魔法能量） */}
-      {subTab === 'gacha' && (
-        <div className="toy-card-3d rounded-[2.25rem] p-5 sm:p-7 flex flex-col items-center text-center space-y-5">
-          <div
-            className={`relative w-36 h-36 sm:w-44 sm:h-44 flex items-center justify-center ${
-              isOpeningBox ? 'animate-shake' : 'animate-slow-bounce'
-            }`}
-          >
-            <div className="absolute inset-0 bg-gradient-to-tr from-pink-400/30 via-purple-400/25 to-amber-300/30 rounded-full blur-2xl -z-10" />
-            <svg
-              viewBox="0 0 140 140"
-              className="w-full h-full drop-shadow-[0_10px_14px_rgba(147,51,234,0.28)]"
-            >
-              <defs>
-                <linearGradient id="boxLid3D" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stopColor="#c084fc" />
-                  <stop offset="50%" stopColor="#9333ea" />
-                  <stop offset="100%" stopColor="#581c87" />
-                </linearGradient>
-                <linearGradient id="boxBase3D" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stopColor="#f472b6" />
-                  <stop offset="100%" stopColor="#be185d" />
-                </linearGradient>
-                <linearGradient id="goldTrim3D" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#fef08a" />
-                  <stop offset="50%" stopColor="#facc15" />
-                  <stop offset="100%" stopColor="#ca8a04" />
-                </linearGradient>
-              </defs>
-              <path
-                d="M 32 45 L 18 18 L 46 32 Z"
-                fill="#3b0764"
-                stroke="#ffffff"
-                strokeWidth="2.5"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M 108 45 L 122 18 L 94 32 Z"
-                fill="#3b0764"
-                stroke="#ffffff"
-                strokeWidth="2.5"
-                strokeLinejoin="round"
-              />
-              <rect
-                x="22"
-                y="64"
-                width="96"
-                height="54"
-                rx="14"
-                fill="url(#boxBase3D)"
-                stroke="#ffffff"
-                strokeWidth="3"
-              />
-              <path
-                d="M 20 66 Q 20 34 70 34 Q 120 34 120 66 Z"
-                fill="url(#boxLid3D)"
-                stroke="#ffffff"
-                strokeWidth="3"
-              />
-              <rect
-                x="20"
-                y="61"
-                width="100"
-                height="10"
-                rx="5"
-                fill="url(#goldTrim3D)"
-                stroke="#ffffff"
-                strokeWidth="1.5"
-              />
-              <circle
-                cx="70"
-                cy="67"
-                r="14"
-                fill="url(#goldTrim3D)"
-                stroke="#ffffff"
-                strokeWidth="2.5"
-              />
-              <path
-                d="M 70 73 C 70 73 61 67 61 63 C 61 60.5 63 59 65.5 59 C 67.5 59 69 60.5 70 62 C 71 60.5 72.5 59 74.5 59 C 77 59 79 60.5 79 63 C 79 67 70 73 70 73 Z"
-                fill="#e11d48"
-              />
-              <ellipse
-                cx="48"
-                cy="46"
-                rx="14"
-                ry="4.5"
-                transform="rotate(-12 48 46)"
-                fill="#ffffff"
-                opacity="0.65"
-              />
-            </svg>
-          </div>
-
-          <div className="space-y-1.5">
-            <h3 className="text-xl sm:text-2xl font-black text-purple-800">
-              庫洛米 & 皇家珠寶魔法抽獎箱
-            </h3>
-            <p className="text-sm sm:text-base font-bold text-slate-600 max-w-lg">
-              每累積 <span className="text-pink-600 font-black">100 點魔法能量</span>
-              ，就能打開一次神秘首飾盒，隨機獲得已審核的庫洛米限定卡、璀璨珠寶或爸媽從雲端上傳的驚喜照片卡！
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleOpenMysteryBox}
-            disabled={isOpeningBox}
-            className="toy-btn-primary text-white px-8 py-4 rounded-[2rem] font-black text-xl sm:text-2xl flex items-center gap-3 cursor-pointer disabled:opacity-50"
-          >
-            <Sparkles size={26} />
-            <span>{isOpeningBox ? '正在開啟魔法寶箱...' : '開啟抽獎箱（消耗 100 點）'}</span>
-          </button>
-
-          {drawnCard && (
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={() => setPreviewCard(drawnCard)}
-              onKeyDown={e => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  setPreviewCard(drawnCard);
-                }
-              }}
-              className="w-full max-w-md toy-card-3d-active rounded-3xl p-5 flex flex-col items-center space-y-3 animate-bounce cursor-pointer hover:scale-[1.02] transition-transform"
-              title="點擊檢視完整高清大圖"
-            >
-              <div className="flex items-center gap-2">
-                <span
-                  className={`px-3 py-0.5 rounded-full text-xs font-black border ${rarityBadge(
-                    drawnCard.rarity
-                  )}`}
-                >
-                  {drawnCard.rarity} 稀有卡
-                </span>
-                <span className="text-xs font-black text-amber-800">✨ 新獲得收藏！</span>
-              </div>
-
-              {drawnCard.imageUrl ? (
-                <div className="w-36 h-36 rounded-2xl overflow-hidden border-4 border-white shadow-md bg-white">
-                  <img
-                    src={drawnCard.imageUrl}
-                    alt={drawnCard.title}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              ) : (
-                <div className="w-24 h-24 rounded-3xl bg-white border-4 border-amber-300 shadow-inner flex items-center justify-center text-5xl">
-                  {drawnCard.emoji}
-                </div>
-              )}
-
-              <h4 className="text-xl font-black text-purple-900">{drawnCard.title}</h4>
-              <p className="text-xs sm:text-sm font-bold text-amber-900">{drawnCard.description}</p>
-              <span className="inline-flex items-center gap-1 text-xs font-black text-purple-700 bg-white/80 px-3 py-1 rounded-full">
-                <ZoomIn size={13} /> 點擊檢視完整大圖
-              </span>
-            </div>
-          )}
-
-          {/* 近期抽卡紀錄 */}
-          {gachaHistory.length > 0 && (
-            <div className="w-full max-w-lg pt-3 border-t border-slate-100 text-left space-y-2">
-              <span className="text-xs font-black text-purple-700 flex items-center gap-1.5">
-                <History size={14} /> 最近抽卡紀錄：
-              </span>
-              <div className="flex flex-wrap gap-2">
-                {gachaHistory.slice(0, 6).map(item => (
-                  <div
-                    key={item.id}
-                    className="px-3 py-1 rounded-full bg-purple-50 border border-purple-200 text-xs font-bold text-purple-900 flex items-center gap-1.5"
-                  >
-                    <span>{item.emoji}</span>
-                    <span>{item.cardTitle}</span>
-                    <span className="text-[10px] text-purple-400">({item.drawnAt})</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* 子分頁 2：我的收藏珠寶／庫洛米已審核卡片庫 */}
+      {/* 子分頁 1：我的收藏珠寶／庫洛米已審核卡片庫 */}
       {subTab === 'kuromi' && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -626,7 +392,7 @@ const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
                     <p className="text-xs font-bold text-slate-500 leading-relaxed">
                       {isUnlocked
                         ? card.description
-                        : '去首飾盒抽獎箱（100點）就有機會抽中喔！'}
+                        : '去精靈島獎勵櫃台混抽就有機會抽中喔！'}
                     </p>
                     {isUnlocked && (
                       <span className="inline-flex items-center gap-1 text-[11px] font-black text-purple-600 pt-0.5">
@@ -638,10 +404,31 @@ const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
               );
             })}
           </div>
+          {/* 近期抽卡紀錄 */}
+          {gachaHistory.length > 0 && (
+            <div className="w-full max-w-lg pt-3 border-t border-slate-100 text-left space-y-2">
+              <span className="text-xs font-black text-purple-700 flex items-center gap-1.5">
+                <History size={14} /> 最近抽卡紀錄：
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {gachaHistory.slice(0, 6).map(item => (
+                  <div
+                    key={item.id}
+                    className="px-3 py-1 rounded-full bg-purple-50 border border-purple-200 text-xs font-bold text-purple-900 flex items-center gap-1.5"
+                  >
+                    <span>{item.emoji}</span>
+                    <span>{item.cardTitle}</span>
+                    <span className="text-[10px] text-purple-400">({item.drawnAt})</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
         </div>
       )}
 
-      {/* 子分頁 3：願望卡券包（精靈島混抽抽到、教室使用、家長後台核銷） */}
+      {/* 子分頁 2：願望卡券包（精靈島混抽抽到、教室使用、家長後台核銷） */}
       {subTab === 'rewards' && (
         <div className="space-y-3.5">
           <div className="toy-card-3d rounded-2xl p-4 bg-gradient-to-r from-rose-50 to-amber-50 space-y-1">

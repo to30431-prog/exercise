@@ -17,7 +17,6 @@ import {
   upsertWrongQuestions,
   resolveWrongQuestion,
   addCompanionExp,
-  appendGachaHistory,
   getParentPin,
 } from './services/academyStateService';
 import { getAnsweredIds } from './services/geminiService';
@@ -26,7 +25,6 @@ import {
   collectCustomUnlockedIds,
   ELF_ISLAND_ORIGINS,
   hasIslandTarget,
-  isCloudCustomCard,
   loadPendingSyncedIds,
   parseCardSyncMessage,
   postToIsland,
@@ -126,9 +124,24 @@ const MagicBackground: React.FC = () => (
   </div>
 );
 
+// 網址參數直達分頁：?tab=canvas 直達畫布；其餘值維持綜合挑戰首頁。
+// 與考試引擎的 ?subject= 各自解析、互不干擾（兩者同時存在時先落畫布，
+// 之後切到綜合挑戰仍會依 subject 直達該科）。
+const getInitialKidTab = (): Exclude<BottomTab, 'parent'> => {
+  try {
+    if (new URLSearchParams(window.location.search).get('tab') === 'canvas') {
+      return 'canvas';
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return 'challenge';
+};
+
 const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<BottomTab>('challenge');
-  const [lastKidTab, setLastKidTab] = useState<Exclude<BottomTab, 'parent'>>('challenge');
+  const [activeTab, setActiveTab] = useState<BottomTab>(getInitialKidTab);
+  const [lastKidTab, setLastKidTab] =
+    useState<Exclude<BottomTab, 'parent'>>(getInitialKidTab);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
   const [isCharacterModalOpen, setIsCharacterModalOpen] = useState(false);
   const [appraiserDraftArtwork, setAppraiserDraftArtwork] = useState<SavedArtwork | null>(null);
@@ -316,7 +329,7 @@ const App: React.FC = () => {
     }
   }, [academyState.gachaCards, commitAcademyState]);
 
-  // 卡池雲端合併或抽卡讓收藏變化後，若已知島上視窗就主動送最新收藏；
+  // 卡池雲端合併或島上混抽同步讓收藏變化後，若已知島上視窗就主動送最新收藏；
   // 與島上已知或上次送出的相同就不送，避免訊息迴圈。
   useEffect(() => {
     if (!hasIslandTarget()) return;
@@ -490,18 +503,13 @@ const App: React.FC = () => {
     }));
   };
 
-  const handleUpdateGachaCards = (cards: GachaCard[], drawnCard?: GachaCard) => {
+  // 家長後台卡池管理（上傳/審核/刪除）更新卡片清單；抽卡已移到精靈島
+  // 獎勵櫃台混抽，教室不再產生抽卡紀錄，舊 gachaHistory 保留顯示。
+  const handleUpdateGachaCards = (cards: GachaCard[]) => {
     commitAcademyState(prev => ({
       ...prev,
       gachaCards: cards,
-      gachaHistory: drawnCard
-        ? appendGachaHistory(prev.gachaHistory, drawnCard)
-        : prev.gachaHistory,
     }));
-    // 教室抽到自製卡時即時同步回精靈島卡冊（系統預設卡不送）。
-    if (drawnCard && isCloudCustomCard(drawnCard)) {
-      postToIsland('collection', collectCustomUnlockedIds(cards));
-    }
   };
 
   const handleUpdateRewardCards = (rewards: RewardCardItem[]) => {
@@ -590,11 +598,11 @@ const App: React.FC = () => {
         if (uploadRes.ok) {
           setLastCloudSyncTime(formatTaipeiTime(Date.now()));
           showTemporaryBanner(
-            `✨ 「${cleanTitle}」已送交家長審核並同步雲端！爸媽通過後就會加入抽獎池 🎁`
+            `✨ 「${cleanTitle}」已送交家長審核並同步雲端！爸媽通過後就會加入精靈島獎勵櫃台抽獎池 🎁`
           );
         } else {
           showTemporaryBanner(
-            `✨ 「${cleanTitle}」已送交家長審核（離線先存本機）！爸媽通過後就會加入抽獎池 🎁`
+            `✨ 「${cleanTitle}」已送交家長審核（離線先存本機）！爸媽通過後就會加入精靈島獎勵櫃台抽獎池 🎁`
           );
         }
 
@@ -645,7 +653,6 @@ const App: React.FC = () => {
       id: 'jewelry',
       label: '首飾盒',
       icon: <Gift size={22} />,
-      badge: academyState.energy >= 100 ? '可抽獎' : undefined,
     },
     {
       id: 'challenge',
@@ -699,10 +706,8 @@ const App: React.FC = () => {
           <JewelryBoxTab
             magicEnergy={academyState.energy}
             coins={academyState.coins}
-            onUpdateEnergy={handleUpdateEnergy}
             gachaCards={academyState.gachaCards}
             gachaHistory={academyState.gachaHistory}
-            onUpdateGachaCards={handleUpdateGachaCards}
             rewardCards={academyState.rewardCards}
             wishRecords={wishRecords}
             wishHistoryRedeemed={wishHistoryRedeemed}

@@ -175,7 +175,7 @@ export const DEFAULT_REWARD_CARDS: RewardCardItem[] = [
   }
 ];
 
-// 魔法能量點數讀寫（預設給雨晨 240 點魔法能量，可直接體驗 100 點開啟抽獎箱）
+// 魔法能量點數讀寫（預設給雨晨 240 點魔法能量；抽獎去精靈島獎勵櫃台混抽）
 export const getMagicEnergy = (): number => {
   try {
     const raw = localStorage.getItem(MAGIC_ENERGY_KEY);
