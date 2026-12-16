@@ -888,7 +888,7 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
               type="button"
               onClick={onOpenJewelryBox}
               className="toy-badge-3d inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-purple-700 font-black text-xs cursor-pointer hover:scale-105 transition-transform"
-              title="前往首飾盒開啟 100 點抽獎箱"
+              title="前往首飾盒看收藏；抽獎去精靈島獎勵櫃台混抽"
             >
               <Gem size={14} className="text-pink-500 shrink-0" fill="currentColor" />
               <span className="tabular-nums">能量：{magicEnergy} 點</span>
@@ -1109,7 +1109,7 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
               onClick={onOpenJewelryBox}
               className="toy-btn-amber text-white px-4 py-2 rounded-full font-black text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer"
             >
-              <Gift size={16} /> 去首飾盒抽獎
+              <Gift size={16} /> 去首飾盒看收藏
             </button>
           </div>
         </div>
