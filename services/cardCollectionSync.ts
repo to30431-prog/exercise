@@ -12,6 +12,8 @@ export const ELF_ISLAND_ORIGINS = new Set([
 ]);
 
 const MESSAGE_TYPE = 'elf-island-card-sync';
+// 2026-12-16 修復標記：ready 帶收藏 + 以 event.source 回覆（opener 被切斷也能同步）。
+export const CARD_SYNC_FIX_MARKER = 'ready-merge-event-source-v2';
 const PENDING_SYNC_KEY = 'elfIslandSyncedCardIds';
 const CARD_ID_PATTERN = /^[A-Za-z0-9_-]{3,128}$/;
 
@@ -34,6 +36,17 @@ export interface CardSyncMessage {
   kind: 'ready' | 'collection';
   source: 'island' | 'classroom';
   collectedCardIds: string[];
+  syncFix?: string;
+}
+
+// 本機收藏與島上已知收藏不同才需要回傳；相同就不回，避免訊息迴圈。
+export function shouldSendCollection(
+  localIds: string[],
+  islandKnownIds: string[]
+): boolean {
+  const local = cleanSyncedCardIds(localIds);
+  const known = new Set(cleanSyncedCardIds(islandKnownIds));
+  return local.some((id) => !known.has(id));
 }
 
 export function cleanSyncedCardIds(value: unknown): string[] {
@@ -51,9 +64,13 @@ export function cleanSyncedCardIds(value: unknown): string[] {
 }
 
 export function isCloudCustomCard(card: GachaCard): boolean {
+  // custom_card_ 前綴就是家長自製卡；即使本機紀錄缺雲端旗標
+  // （例如舊快取合併後旗標遺失），已解鎖的仍要算收藏送出。
   return (
     !SYSTEM_DEFAULT_CARD_IDS.has(card.id) &&
-    (card.isCloudSynced === true || Boolean(card.cloudFileId))
+    (card.id.startsWith('custom_card_') ||
+      card.isCloudSynced === true ||
+      Boolean(card.cloudFileId))
   );
 }
 
@@ -125,20 +142,64 @@ export function parseCardSyncMessage(value: unknown): CardSyncMessage | null {
   };
 }
 
-export function postToIsland(
+// 記住送訊息來的精靈島視窗（event.source + event.origin）。
+// 教室分頁若先前已存在或 opener 被切斷，window.opener 會是 null，
+// 只靠 opener 回傳會讓收藏直接消失；event.source 是可靠的回覆路徑。
+let islandWindow: Window | null = null;
+let islandOrigin: string | null = null;
+
+export function rememberIslandWindow(
+  source: unknown,
+  origin: string
+): boolean {
+  if (!ELF_ISLAND_ORIGINS.has(origin)) return false;
+  if (!source || typeof source !== 'object') return false;
+  const candidate = source as Window;
+  if (typeof candidate.postMessage !== 'function') return false;
+  islandWindow = candidate;
+  islandOrigin = origin;
+  return true;
+}
+
+export function hasIslandTarget(): boolean {
+  if (islandWindow && !islandWindow.closed) return true;
+  return (
+    typeof window !== 'undefined' &&
+    Boolean(window.opener) &&
+    !window.opener.closed
+  );
+}
+
+export function buildCardSyncMessage(
   kind: CardSyncMessage['kind'],
   collectedCardIds: string[]
-): void {
-  if (!window.opener || window.opener.closed) return;
-  const message: CardSyncMessage = {
+): CardSyncMessage {
+  return {
     type: MESSAGE_TYPE,
     version: 1,
     kind,
     source: 'classroom',
     collectedCardIds: cleanSyncedCardIds(collectedCardIds),
+    syncFix: CARD_SYNC_FIX_MARKER,
   };
-  // opener 可能是正式版或本機開發版；逐一指定 targetOrigin，
+}
+
+export function postToIsland(
+  kind: CardSyncMessage['kind'],
+  collectedCardIds: string[]
+): void {
+  const message = buildCardSyncMessage(kind, collectedCardIds);
+  // 優先回覆實際送訊息來的島上視窗（精確 origin）。
+  if (islandWindow && islandOrigin && !islandWindow.closed) {
+    islandWindow.postMessage(message, islandOrigin);
+    return;
+  }
+  // 備援：剛由島上開啟、還沒收到島上訊息時用 opener；
+  // opener 可能是正式版或本機開發版，逐一指定 targetOrigin，
   // 瀏覽器只會投遞給 origin 相符的那一個。
+  if (typeof window === 'undefined' || !window.opener || window.opener.closed) {
+    return;
+  }
   for (const origin of ELF_ISLAND_ORIGINS) {
     window.opener.postMessage(message, origin);
   }
