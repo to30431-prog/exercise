@@ -266,7 +266,7 @@ export const saveArtworks = (artworks: SavedArtwork[]): void => {
   }
 };
 
-// 讀取與儲存家長自訂題庫（與內建 100 題合併）
+// 讀取與儲存家長自訂題庫（與內建題庫合併抽題）
 export const getCustomQuestions = (): Grade2Question[] => {
   try {
     const raw = localStorage.getItem(CUSTOM_QUESTIONS_KEY);
@@ -342,9 +342,75 @@ export interface DrawLocalResult {
   resetNotice?: string;
 }
 
-// 軌道一：從本地 108 課綱小二題庫抽取 5 題（嚴格防重複 + 刷完一輪自動重置輪迴）
+// 抽題輪次計數（錯題間隔重出用：答錯後至少隔 1 天或 3 輪才優先重出）
+export const QUIZ_ROUND_KEY = 'yuchen_quiz_round_counter';
+export const WRONG_REVIEW_DELAY_MS = 24 * 60 * 60 * 1000;
+export const WRONG_REVIEW_DELAY_ROUNDS = 3;
+export const WRONG_REVIEW_MAX_PER_ROUND = 2;
+
+export const getQuizRound = (): number => {
+  try {
+    const parsed = parseInt(localStorage.getItem(QUIZ_ROUND_KEY) || '0', 10);
+    return isNaN(parsed) ? 0 : parsed;
+  } catch {
+    return 0;
+  }
+};
+
+const bumpQuizRound = (): number => {
+  const next = getQuizRound() + 1;
+  try {
+    localStorage.setItem(QUIZ_ROUND_KEY, String(next));
+  } catch {
+    // ignore
+  }
+  return next;
+};
+
+// 錯題紀錄存在集中式狀態 magicAcademyState.wrongQuestions（見 academyStateService）。
+interface WrongRecordLike {
+  questionId: string;
+  lastWrongAtMs?: number;
+  lastWrongRound?: number;
+}
+
+export const getWrongRecords = (): WrongRecordLike[] => {
+  try {
+    const raw = localStorage.getItem('magicAcademyState');
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed?.wrongQuestions) ? parsed.wrongQuestions : [];
+  } catch {
+    return [];
+  }
+};
+
+// 到期錯題：答錯已滿 1 天，或已隔 3 輪；舊紀錄沒有時間/輪次欄位視為已到期。
+export const isWrongDue = (
+  record: WrongRecordLike,
+  nowMs: number,
+  currentRound: number
+): boolean => {
+  if (typeof record.lastWrongAtMs !== 'number' && typeof record.lastWrongRound !== 'number') {
+    return true;
+  }
+  const timeDue =
+    typeof record.lastWrongAtMs === 'number' &&
+    nowMs - record.lastWrongAtMs >= WRONG_REVIEW_DELAY_MS;
+  const roundDue =
+    typeof record.lastWrongRound === 'number' &&
+    currentRound - record.lastWrongRound >= WRONG_REVIEW_DELAY_ROUNDS;
+  return timeDue || roundDue;
+};
+
+// 軌道一：從本地題庫抽 5 題。
+// 優先序：到期錯題（每輪最多 2 題，避免整輪都是複習）→ 未答過 → 其餘到期錯題
+// → 已答過的一般題 → 未到期的錯題（最後才補，確保間隔）。
+// 家長自訂題與內建題合併在同一池（getAllGrade2Questions）；AI 題走軌道二。
 export const drawLocalProblems = (config: ExerciseConfig): DrawLocalResult => {
   const count = config.count || 5;
+  const currentRound = bumpQuizRound();
+  const nowMs = Date.now();
   const allQuestions = getAllGrade2Questions();
   const pool: Grade2Question[] = config.subject === 'mixed'
     ? allQuestions
@@ -352,15 +418,39 @@ export const drawLocalProblems = (config: ExerciseConfig): DrawLocalResult => {
 
   const answeredIds = getAnsweredIds();
   const answeredSet = new Set(answeredIds);
+  const wrongById = new Map(getWrongRecords().map(r => [r.questionId, r]));
 
-  let unansweredPool = pool.filter(q => !answeredSet.has(q.id));
+  const dueWrong: Grade2Question[] = [];
+  const notDueWrong: Grade2Question[] = [];
+  const unanswered: Grade2Question[] = [];
+  const answeredNormal: Grade2Question[] = [];
+  for (const q of pool) {
+    const wrong = wrongById.get(q.id);
+    if (wrong) {
+      (isWrongDue(wrong, nowMs, currentRound) ? dueWrong : notDueWrong).push(q);
+    } else if (!answeredSet.has(q.id)) {
+      unanswered.push(q);
+    } else {
+      answeredNormal.push(q);
+    }
+  }
+
+  const shuffledDueWrong = shuffleArray(dueWrong);
+  const ordered: Grade2Question[] = [
+    ...shuffledDueWrong.slice(0, WRONG_REVIEW_MAX_PER_ROUND),
+    ...shuffleArray(unanswered),
+    ...shuffledDueWrong.slice(WRONG_REVIEW_MAX_PER_ROUND),
+    ...shuffleArray(answeredNormal),
+    ...shuffleArray(notDueWrong),
+  ];
+
+  // 未答題不足以補滿一輪（且沒有到期錯題可補）代表本輪修煉完成，重置該科已答紀錄開新輪迴。
   let cycleReset = false;
   let resetNotice: string | undefined;
-
-  if (unansweredPool.length < count) {
+  const freshAvailable = unanswered.length + dueWrong.length;
+  if (freshAvailable < count && pool.length >= count) {
     cycleReset = true;
     resetNotice = '🎉 恭喜完成一輪修煉，開啟新輪迴！';
-
     const poolIdSet = new Set(pool.map(q => q.id));
     const remainingAnswered = answeredIds.filter(id => !poolIdSet.has(id));
     try {
@@ -368,15 +458,9 @@ export const drawLocalProblems = (config: ExerciseConfig): DrawLocalResult => {
     } catch (e) {
       console.error("Failed to reset subject ids:", e);
     }
-
-    const leftoverIds = new Set(unansweredPool.map(q => q.id));
-    const freshPool = shuffleArray(pool.filter(q => !leftoverIds.has(q.id)));
-    unansweredPool = [...shuffleArray(unansweredPool), ...freshPool];
-  } else {
-    unansweredPool = shuffleArray(unansweredPool);
   }
 
-  const selected = unansweredPool.slice(0, count);
+  const selected = ordered.slice(0, count);
   recordAnsweredIds(selected.map(q => q.id));
 
   const problems: MathProblem[] = selected.map((q, idx) => ({
@@ -390,6 +474,7 @@ export const drawLocalProblems = (config: ExerciseConfig): DrawLocalResult => {
     type: 'choice',
     status: idx === 0 ? 'current' : 'pending',
     isAiGenerated: false,
+    audioUrl: q.audioUrl,
   }));
 
   return { problems, cycleReset, resetNotice };

@@ -723,13 +723,18 @@ const App: React.FC = () => {
             playerProfile={academyState.playerProfile}
             companionPet={academyState.companionPet}
             wrongQuestionsCount={academyState.wrongQuestions.length}
-            onCompleteRound={({ earnedEnergy, earnedCoins, earnedPetExp, wrongItems }) => {
+            onCompleteRound={({ earnedEnergy, earnedCoins, earnedPetExp, wrongItems, correctIds }) => {
               commitAcademyState(prev => ({
                 ...prev,
                 energy: prev.energy + earnedEnergy,
                 coins: prev.coins + earnedCoins,
                 answeredIds: getAnsweredIds(),
-                wrongQuestions: upsertWrongQuestions(prev.wrongQuestions, wrongItems),
+                // 本輪答錯的記入錯題本（帶時間/輪次供間隔重出）；
+                // 到期重出且答對的錯題移出錯題本。
+                wrongQuestions: correctIds.reduce(
+                  (list, id) => resolveWrongQuestion(list, id),
+                  upsertWrongQuestions(prev.wrongQuestions, wrongItems)
+                ),
                 companionPet: addCompanionExp(prev.companionPet, earnedPetExp),
               }));
             }}

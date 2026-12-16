@@ -111,7 +111,7 @@ const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
   const [singlePhotoFile, setSinglePhotoFile] = useState<File | null>(null);
 
   // 新增題庫表單
-  const [qSubject, setQSubject] = useState<'chinese' | 'math' | 'english' | 'logic'>('math');
+  const [qSubject, setQSubject] = useState<'chinese' | 'math' | 'life' | 'english' | 'logic' | 'minnan'>('math');
   const [qTopic, setQTopic] = useState('家長自訂特訓');
   const [qText, setQText] = useState('');
   const [qOpt1, setQOpt1] = useState('');
@@ -119,7 +119,7 @@ const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
   const [qOpt3, setQOpt3] = useState('');
   const [qOpt4, setQOpt4] = useState('');
   const [qExplanation, setQExplanation] = useState('');
-  const [filterSubject, setFilterSubject] = useState<'all' | 'chinese' | 'math' | 'english' | 'logic'>('all');
+  const [filterSubject, setFilterSubject] = useState<'all' | 'chinese' | 'math' | 'life' | 'english' | 'logic' | 'minnan'>('all');
 
   // 新增獎勵表單
   const [newRewardTitle, setNewRewardTitle] = useState('');
@@ -1079,10 +1079,12 @@ const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
                 onChange={e => setQSubject(e.target.value as any)}
                 className="px-3.5 py-2 rounded-xl border-2 border-sky-200 font-black text-sm text-sky-800 bg-sky-50"
               >
-                <option value="chinese">國語</option>
+                <option value="chinese">國語文</option>
                 <option value="math">數學</option>
-                <option value="english">英文</option>
-                <option value="logic">邏輯</option>
+                <option value="life">生活探索</option>
+                <option value="english">英文體驗</option>
+                <option value="logic">邏輯思考</option>
+                <option value="minnan">閩南話</option>
               </select>
               <input
                 type="text"
@@ -1155,10 +1157,12 @@ const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
               <div className="flex flex-wrap gap-1.5">
                 {[
                   { id: 'all', label: `全部 (${allQuestions.length})` },
-                  { id: 'chinese', label: '國語' },
+                  { id: 'chinese', label: '國語文' },
                   { id: 'math', label: '數學' },
-                  { id: 'english', label: '英文' },
-                  { id: 'logic', label: '邏輯' },
+                  { id: 'life', label: '生活探索' },
+                  { id: 'english', label: '英文體驗' },
+                  { id: 'logic', label: '邏輯思考' },
+                  { id: 'minnan', label: '閩南話' },
                 ].map(tab => (
                   <button
                     key={tab.id}

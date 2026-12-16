@@ -1,16 +1,17 @@
-export type Subject = 'math' | 'chinese' | 'english' | 'logic' | 'mixed';
+export type Subject = 'chinese' | 'math' | 'life' | 'english' | 'logic' | 'minnan' | 'mixed';
 
 export type BottomTab = 'jewelry' | 'challenge' | 'appraiser' | 'canvas' | 'parent';
 
 export interface Grade2Question {
   id: string;
-  subject: 'chinese' | 'math' | 'english' | 'logic';
+  subject: Exclude<Subject, 'mixed'>;
   topic: string;
   question: string;
   options: [string, string, string, string];
   answer: string;
   explanation: string;
   isCustom?: boolean;
+  audioUrl?: string; // 閩南話真人音檔（public/minnan/，原樣播放）
 }
 
 export interface BatchResult {
@@ -33,6 +34,7 @@ export interface MathProblem {
   userImage?: string; // 儲存使用者的手寫或選擇截圖
   aiFeedback?: string; // 儲存解析或 AI 的評語
   isAiGenerated?: boolean;
+  audioUrl?: string;
 }
 
 export type AppScreen = 'Home' | 'Practice' | 'Review' | 'Result';
@@ -129,6 +131,8 @@ export interface WrongQuestionRecord {
   wrongChoice?: string;
   wrongCount: number;
   lastWrongAt: string;
+  lastWrongAtMs?: number; // 錯題間隔重出：答錯時間戳
+  lastWrongRound?: number; // 錯題間隔重出：答錯時的抽題輪次
 }
 
 // 創角與換裝設定（預留與「3D 記帳精靈島」共用角色外觀）
