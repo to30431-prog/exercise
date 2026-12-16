@@ -161,7 +161,6 @@ export interface CompanionPet {
 // 集中式狀態管理結構（持久化於 localStorage['magicAcademyState']）
 export interface MagicAcademyState {
   version: number;
-  energy: number; // 魔法能量點數（顯示與累積保留；抽獎去精靈島獎勵櫃台混抽）
   coins: number; // 學院獎金 / 星星幣（答題與鑑定同步增加，用於購買島嶼裝飾或服飾）
   gachaCards: GachaCard[];
   gachaHistory: GachaHistoryEntry[];

@@ -183,7 +183,7 @@ const MagicCanvasTab: React.FC<MagicCanvasTabProps> = ({
               雨晨的魔法塗鴉畫布
             </h2>
             <p className="text-xs sm:text-sm font-bold text-slate-600">
-              自由畫畫、蓋上可愛印章，還能送到「鑑定師」領取魔法能量喔！🎨
+              自由畫畫、蓋上可愛印章，還能送到「鑑定師」聽稱讚評語喔！🎨
             </p>
           </div>
         </div>

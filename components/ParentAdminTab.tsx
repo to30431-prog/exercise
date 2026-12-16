@@ -31,7 +31,6 @@ import {
   Trash2,
   CheckCircle2,
   XCircle,
-  Gem,
   RotateCcw,
   RefreshCw,
   CloudUpload,
@@ -44,8 +43,6 @@ import {
 } from 'lucide-react';
 
 interface ParentAdminTabProps {
-  magicEnergy: number;
-  onUpdateEnergy: (newEnergy: number) => void;
   gachaCards: GachaCard[];
   onUpdateGachaCards: (cards: GachaCard[]) => void;
   rewardCards: RewardCardItem[]; // 家長自訂願望定義（內建五種已遷移為願望卡）
@@ -70,8 +67,6 @@ interface ParentAdminTabProps {
 }
 
 const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
-  magicEnergy,
-  onUpdateEnergy,
   gachaCards,
   onUpdateGachaCards,
   rewardCards,
@@ -658,7 +653,7 @@ const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
         </form>
       )}
 
-      {/* 頂部家長後台管理面板與魔法能量調整器 + 雲端卡池手動同步 */}
+      {/* 頂部家長後台管理面板 + 雲端卡池手動同步 */}
       <div className="toy-card-3d rounded-[2rem] p-4 sm:p-5 flex flex-col gap-3">
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -678,22 +673,6 @@ const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
             </div>
           </div>
 
-          <div className="toy-badge-3d px-4 py-2 rounded-2xl flex items-center gap-2.5">
-            <Gem className="text-pink-500" fill="currentColor" size={20} />
-            <span className="text-sm font-black text-slate-700">
-              能量：<strong className="text-pink-600 text-lg tabular-nums">{magicEnergy}</strong> 點
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                onUpdateEnergy(magicEnergy + 100);
-                onShowBanner('✨ 家長已為雨晨加發 +100 點魔法能量！');
-              }}
-              className="bg-pink-500 hover:bg-pink-600 text-white text-xs font-black px-2.5 py-1 rounded-xl cursor-pointer shadow-xs"
-            >
-              +100 點
-            </button>
-          </div>
         </div>
 
         {/* 雲端同步狀態與手動刷新按鈕 */}

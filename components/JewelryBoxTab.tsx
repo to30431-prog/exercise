@@ -12,7 +12,6 @@ import {
 } from '../services/wishCardCatalog';
 import { countWishByTemplate } from '../services/wishCardSync';
 import {
-  Gem,
   Sparkles,
   Crown,
   CheckCircle2,
@@ -26,7 +25,6 @@ import {
 } from 'lucide-react';
 
 interface JewelryBoxTabProps {
-  magicEnergy: number;
   coins: number;
   gachaCards: GachaCard[];
   gachaHistory: GachaHistoryEntry[];
@@ -43,7 +41,6 @@ interface JewelryBoxTabProps {
 }
 
 const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
-  magicEnergy,
   coins,
   gachaCards,
   gachaHistory,
@@ -83,7 +80,7 @@ const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
   const approvedPool = gachaCards.filter(c => c.approved === true);
   const unlockedCards = gachaCards.filter(c => c.unlocked && c.approved === true);
 
-  // 願望卡券包：只能在精靈島混抽抽到，教室不再用魔法能量兌換。
+  // 願望卡券包：只能在精靈島混抽抽到。
   const wishCounts = countWishByTemplate(wishRecords);
   const customWishDefs = rewardCards.filter(
     r => !(r.id in LEGACY_REWARD_TEMPLATE_MAP) && !isWishCatalogTemplate(r.id)
@@ -200,7 +197,7 @@ const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
 
   return (
     <div className="w-full max-w-4xl mx-auto flex flex-col space-y-4">
-      {/* 頂部魔法能量看板與學院星星幣 + 雲端卡池同步列 */}
+      {/* 頂部學院星星幣看板 + 雲端卡池同步列 */}
       <div className="toy-card-3d rounded-[2rem] p-4 sm:p-5 flex flex-col gap-3">
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -224,14 +221,6 @@ const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-2.5">
-            <div className="toy-badge-3d px-4 py-2 rounded-full flex items-center gap-2">
-              <Gem className="text-pink-500 animate-pulse" fill="currentColor" size={22} />
-              <div className="text-left">
-                <span className="text-[11px] font-black text-slate-500 block leading-none">魔法能量</span>
-                <span className="text-xl font-black text-pink-600 tabular-nums">{magicEnergy} 點</span>
-              </div>
-            </div>
-
             <button
               type="button"
               onClick={onOpenCharacterModal}

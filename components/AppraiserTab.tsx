@@ -12,14 +12,11 @@ import {
   Award,
   Palette,
   Loader2,
-  Gem,
   Send,
   CheckCircle2,
 } from 'lucide-react';
 
 interface AppraiserTabProps {
-  magicEnergy: number;
-  onUpdateEnergy: (newEnergy: number) => void;
   savedArtworks: SavedArtwork[];
   initialArtwork?: SavedArtwork | null;
   onSubmitForParentReview: (payload: {
@@ -34,8 +31,6 @@ interface AppraiserTabProps {
 }
 
 const AppraiserTab: React.FC<AppraiserTabProps> = ({
-  magicEnergy,
-  onUpdateEnergy,
   savedArtworks,
   initialArtwork,
   onSubmitForParentReview,
@@ -108,9 +103,8 @@ const AppraiserTab: React.FC<AppraiserTabProps> = ({
     try {
       const result = await appraiseMagicItem(selectedImage, itemName || '雨晨的魔法寶物', category);
       setReport(result);
-      const bonus = result.bonusPoints || 30;
-      onUpdateEnergy(magicEnergy + bonus);
-      onShowBanner(`🔮 鑑定完成！獲得 +${bonus} 點魔法能量獎勵！`);
+      // 鑑定只給稱讚評語與送審自創卡，不給可刷的資源。
+      onShowBanner('🔮 鑑定完成！露娜老師的稱讚評語來囉 ✨');
     } finally {
       setLoading(false);
     }
@@ -174,15 +168,11 @@ const AppraiserTab: React.FC<AppraiserTabProps> = ({
               露娜魔法鑑定師
             </h2>
             <p className="text-xs sm:text-sm font-bold text-slate-600">
-              把雨晨的畫作、玩具或庫洛米收藏交給水晶球鑑定，領取魔法能量 ✨
+              把雨晨的畫作、玩具或庫洛米收藏交給水晶球鑑定，聽露娜老師的稱讚評語 ✨
             </p>
           </div>
         </div>
 
-        <div className="toy-badge-3d px-4 py-2 rounded-full flex items-center gap-2">
-          <Gem className="text-pink-500" fill="currentColor" size={20} />
-          <span className="font-black text-pink-600 text-base tabular-nums">{magicEnergy} 點</span>
-        </div>
       </div>
 
       {/* 主鑑定互動區 */}
@@ -320,7 +310,7 @@ const AppraiserTab: React.FC<AppraiserTabProps> = ({
               ) : (
                 <>
                   <Sparkles size={22} />
-                  <span>🔮 開始魔法鑑定（領取能量）</span>
+                  <span>🔮 開始魔法鑑定</span>
                 </>
               )}
             </button>
@@ -342,10 +332,6 @@ const AppraiserTab: React.FC<AppraiserTabProps> = ({
                 <div className="bg-amber-50 border-2 border-amber-200 rounded-2xl px-4 py-2">
                   <span className="text-xs font-bold text-amber-700 block">魔法指數</span>
                   <span className="text-2xl font-black text-amber-600 tabular-nums">{report.score} 分</span>
-                </div>
-                <div className="bg-pink-50 border-2 border-pink-200 rounded-2xl px-4 py-2">
-                  <span className="text-xs font-bold text-pink-700 block">獲得能量</span>
-                  <span className="text-2xl font-black text-pink-600 tabular-nums">+{report.bonusPoints} 點</span>
                 </div>
               </div>
 
