@@ -14,7 +14,12 @@ import {
   checkSingleAnswer,
   getSubjectProgress,
 } from '../services/geminiService';
-import { speakText, stopSpeech } from '../src/services/speechService';
+import {
+  speakText,
+  stopSpeech,
+  isAutoReadEnabled,
+  setAutoReadEnabled,
+} from '../src/services/speechService';
 import { SUBJECT_NAMES } from '../src/data/grade2Questions';
 import { postExamComplete } from '../services/examEvent';
 import DrawingBoard, { DrawingBoardHandle } from './DrawingBoard';
@@ -30,6 +35,7 @@ import {
   Loader2,
   RefreshCw,
   Volume2,
+  VolumeX,
   Wand2,
   Award,
   Gift,
@@ -329,6 +335,7 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
   const [mascotEmotion, setMascotEmotion] = useState<'idle' | 'happy' | 'thinking' | 'wrong'>('idle');
   const [correctionMode, setCorrectionMode] = useState<number | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [autoRead, setAutoRead] = useState<boolean>(() => isAutoReadEnabled());
   const [progressStats, setProgressStats] = useState<{ answered: number; total: number }>({
     answered: 0,
     total: 500,
@@ -464,21 +471,86 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
     localStorage.setItem(CACHE_KEY, JSON.stringify(problemsToCache));
   };
 
+  const minnanAudioRef = useRef<HTMLAudioElement | null>(null);
+  const speakSeqRef = useRef(0);
+
   const speak = async (text: string) => {
     if (!text) return;
-    await speakText(text, {
-      onStart: () => setIsSpeaking(true),
-      onEnd: () => setIsSpeaking(false),
-    });
+    // 手動唸其他文字時，讓尚未播完的閩南錄音串接失效，避免重疊
+    speakSeqRef.current += 1;
+    await speakText(
+      text,
+      {
+        onStart: () => setIsSpeaking(true),
+        onEnd: () => setIsSpeaking(false),
+      },
+      { lang: 'auto' }
+    );
+  };
+
+  // 閩南真人錄音播放器與朗讀序號：切題／關閉自動朗讀時一併停止，
+  // 序號讓「錄音播完接著唸題幹選項」的串接在切題後自動失效。
+  const stopAllSpeech = () => {
+    speakSeqRef.current += 1;
+    stopSpeech();
+    if (minnanAudioRef.current) {
+      try {
+        minnanAudioRef.current.pause();
+        minnanAudioRef.current.currentTime = 0;
+      } catch {
+        // ignore
+      }
+      minnanAudioRef.current = null;
+    }
+    setIsSpeaking(false);
+  };
+
+  const OPTION_LABELS = ['A', 'B', 'C', 'D'];
+  const buildQuestionSpeech = (problem: MathProblem): string => {
+    const parts = [problem.question];
+    if (problem.type === 'choice' && problem.options?.length) {
+      problem.options.forEach((option, i) => {
+        parts.push(`選項${OPTION_LABELS[i] || i + 1}，${option}`);
+      });
+    }
+    return parts.join('。');
+  };
+
+  // 閩南聽詞題：台語詞本身只播教育部真人錄音、不用 TTS 唸；
+  // TTS 只唸去掉台語詞與台羅拼音後的華語題幹，以及純華語選項。
+  // 選項本身是台語詞（含台羅）時不唸選項，避免用華語腔唸錯台語。
+  const buildMinnanSpeech = (problem: MathProblem): string => {
+    const stem = problem.question
+      .replace(/聽聽看台語「[^」]*」/g, '聽聽看台語')
+      .replace(/（[^）]*[A-Za-z][^）]*）/g, '');
+    const parts = [stem];
+    const optionsAreMinnan = problem.options?.some(o => /（[^）]*[A-Za-z][^）]*）/.test(o));
+    if (problem.type === 'choice' && problem.options?.length && !optionsAreMinnan) {
+      problem.options.forEach((option, i) => {
+        parts.push(`選項${OPTION_LABELS[i] || i + 1}，${option}`);
+      });
+    }
+    return parts.join('。');
   };
 
   // 閩南話真人音檔：public/minnan/*.mp3.b64 是教育部原音檔的 base64 文字檔
   // （GitHub snapshot 只能推 UTF-8），播放時解碼回原始 mp3 位元組原樣播放，不轉檔。
   const audioCacheRef = useRef<Map<string, string>>(new Map());
-  const playMinnanAudio = async (audioUrl?: string) => {
+  const playMinnanAudio = async (
+    audioUrl?: string,
+    opts?: { quiet?: boolean }
+  ): Promise<void> => {
     if (!audioUrl) return;
     try {
       stopSpeech();
+      if (minnanAudioRef.current) {
+        try {
+          minnanAudioRef.current.pause();
+        } catch {
+          // ignore
+        }
+        minnanAudioRef.current = null;
+      }
       let objectUrl = audioCacheRef.current.get(audioUrl);
       if (!objectUrl) {
         const res = await fetch(`${audioUrl}.b64`);
@@ -491,26 +563,73 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
         audioCacheRef.current.set(audioUrl, objectUrl);
       }
       const audio = new Audio(objectUrl);
+      minnanAudioRef.current = audio;
       setIsSpeaking(true);
-      audio.onended = () => setIsSpeaking(false);
-      audio.onerror = () => setIsSpeaking(false);
-      await audio.play();
+      await new Promise<void>(resolve => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          if (minnanAudioRef.current === audio) minnanAudioRef.current = null;
+          setIsSpeaking(false);
+          resolve();
+        };
+        audio.onended = finish;
+        audio.onerror = finish;
+        audio.onpause = finish;
+        audio.play().catch(finish);
+      });
     } catch {
       setIsSpeaking(false);
-      onShowBanner('🔊 台語音檔載入失敗，請再點一次試試看');
+      if (!opts?.quiet) {
+        onShowBanner('🔊 台語音檔載入失敗，請再點一次試試看');
+      }
     }
   };
 
-  useEffect(() => {
-    if (feedback && screen === 'Practice') {
-      speak(feedback);
-    } else if (screen === 'Home') {
-      stopSpeech();
-      setIsSpeaking(false);
+  // 每題朗讀：一般科目唸題幹＋選項（中文 zh-TW 慢速、英文片段 en-US）；
+  // 閩南聽詞題先播教育部真人錄音，再唸華語題幹與華語選項。
+  const speakQuestion = async (problem?: MathProblem) => {
+    if (!problem) return;
+    const seq = ++speakSeqRef.current;
+    if (problem.audioUrl) {
+      await playMinnanAudio(problem.audioUrl, { quiet: true });
+      if (seq !== speakSeqRef.current) return;
+      await speak(buildMinnanSpeech(problem));
+    } else {
+      await speak(buildQuestionSpeech(problem));
     }
-  }, [feedback, screen]);
+  };
+
+  const toggleAutoRead = () => {
+    const next = setAutoReadEnabled(!autoRead);
+    setAutoRead(next);
+    if (!next) {
+      stopAllSpeech();
+      onShowBanner('🔇 已關閉自動朗讀，點 🔊 還是可以唸題目喔');
+    } else {
+      onShowBanner('🔊 已開啟自動朗讀，每題會自動唸題目和選項');
+    }
+  };
+
+  // 進題自動朗讀（可關、記偏好）：切到新題時先停舊的再唸新題幹＋選項；
+  // 回首頁停止朗讀。閩南題自動播真人錄音，不用 TTS 唸台語詞。
+  const currentProblemId = problems[currentIndex]?.id;
+  useEffect(() => {
+    if (screen === 'Home') {
+      stopAllSpeech();
+      return;
+    }
+    if (screen !== 'Practice' || loading || !autoRead) return;
+    const problem = problems[currentIndex];
+    if (problem) {
+      speakQuestion(problem);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen, currentIndex, currentProblemId, autoRead, loading]);
 
   const startLocalPractice = (subject: Subject = selectedSubject, forceNew = false) => {
+    stopAllSpeech();
     setSelectedSubject(subject);
 
     if (!forceNew && problems.length > 0 && (subject === 'mixed' || problems[0].subject === subject)) {
@@ -538,6 +657,7 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
   };
 
   const handleSummonAiPractice = async (subject: Subject = selectedSubject) => {
+    stopAllSpeech();
     setSelectedSubject(subject);
     setLoading(true);
     setMascotEmotion('thinking');
@@ -566,6 +686,8 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
   };
 
   const handleNextProblem = (imageData: string, userChoice?: string) => {
+    // 切題先停止上一題朗讀／錄音，避免唸到下一題還在播
+    stopAllSpeech();
     const updated = [...problems];
     updated[currentIndex].userImage = imageData;
     updated[currentIndex].userChoice = userChoice;
@@ -689,6 +811,7 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
   };
 
   const resetGame = () => {
+    stopAllSpeech();
     localStorage.removeItem(CACHE_KEY);
     setProblems([]);
     setCurrentIndex(0);
@@ -1041,7 +1164,14 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
                     </p>
                     <button
                       type="button"
-                      onClick={() => speak(p.aiFeedback || p.explanation || p.question)}
+                      onClick={() =>
+                        speak(
+                          (p.aiFeedback || p.explanation || p.question).replace(
+                            /（[^）]*[A-Za-z][^）]*）/g,
+                            ''
+                          )
+                        )
+                      }
                       className="p-1.5 rounded-full bg-purple-50 hover:bg-purple-100 text-purple-600 transition-colors cursor-pointer shrink-0"
                       title="朗讀溫柔解析"
                       aria-label="朗讀溫柔解析"
@@ -1109,7 +1239,10 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setCorrectionMode(null)}
+                  onClick={() => {
+                    stopAllSpeech();
+                    setCorrectionMode(null);
+                  }}
                   className="w-10 h-10 rounded-full bg-slate-100 text-slate-600 font-black text-2xl flex items-center justify-center hover:bg-slate-200 cursor-pointer"
                 >
                   ×
@@ -1121,13 +1254,14 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
                 </p>
                 <button
                   type="button"
-                  onClick={() => speak(problems[correctionMode].question)}
+                  onClick={() => speakQuestion(problems[correctionMode])}
                   className={`p-3 rounded-full transition-all flex-shrink-0 cursor-pointer ${
                     isSpeaking
                       ? 'bg-purple-200 text-purple-600 animate-pulse'
                       : 'bg-white text-purple-600 shadow-sm hover:scale-110'
                   }`}
-                  title="朗讀題目"
+                  title="朗讀題目與選項"
+                  aria-label="朗讀題目與選項"
                 >
                   <Volume2 size={24} />
                 </button>
@@ -1174,7 +1308,10 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
       <div className="toy-card-3d rounded-3xl flex flex-wrap items-center justify-between px-4 py-2.5 gap-2">
         <button
           type="button"
-          onClick={() => setScreen('Home')}
+          onClick={() => {
+            stopAllSpeech();
+            setScreen('Home');
+          }}
           className="px-3 py-1.5 rounded-2xl bg-slate-100 hover:bg-pink-100 text-slate-700 hover:text-pink-600 flex items-center gap-1 font-black text-sm cursor-pointer transition-colors"
         >
           <ChevronLeft size={20} />
@@ -1198,6 +1335,21 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleAutoRead}
+            aria-pressed={autoRead}
+            className={`px-3.5 py-1.5 rounded-full font-black text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer border-2 transition-colors ${
+              autoRead
+                ? 'bg-pink-100 border-pink-300 text-pink-700'
+                : 'bg-slate-100 border-slate-300 text-slate-500'
+            }`}
+            title={autoRead ? '關閉自動朗讀' : '開啟自動朗讀'}
+          >
+            {autoRead ? <Volume2 size={15} /> : <VolumeX size={15} />}
+            <span>自動朗讀：{autoRead ? '開' : '關'}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => handleSummonAiPractice(selectedSubject)}
@@ -1240,14 +1392,19 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
             <button
               type="button"
               onClick={() =>
-                currentProblem?.audioUrl ? playMinnanAudio(currentProblem.audioUrl) : speak(feedback)
+                currentProblem ? speakQuestion(currentProblem) : speak(feedback)
               }
               className={`p-3 rounded-2xl border-2 transition-all flex-shrink-0 cursor-pointer ${
                 isSpeaking
                   ? 'bg-pink-100 border-pink-300 text-pink-600 animate-pulse'
                   : 'bg-pink-50 border-pink-200 text-pink-600 hover:scale-105'
               }`}
-              title={currentProblem?.audioUrl ? '聽真人唸台語' : '朗讀題目'}
+              title={
+                currentProblem?.audioUrl
+                  ? '聽真人唸台語，再唸題目與選項'
+                  : '朗讀題目與選項'
+              }
+              aria-label="朗讀題目與選項"
             >
               <Volume2 size={24} />
             </button>
@@ -1256,7 +1413,10 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => playMinnanAudio(currentProblem.audioUrl)}
+                onClick={() => {
+                  speakSeqRef.current += 1;
+                  playMinnanAudio(currentProblem.audioUrl);
+                }}
                 className="toy-btn-primary text-white px-4 py-2 rounded-full font-black text-sm flex items-center gap-2 cursor-pointer"
               >
                 <Volume2 size={18} /> 聽真人唸台語
