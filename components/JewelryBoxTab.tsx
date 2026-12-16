@@ -1,5 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { GachaCard, GachaHistoryEntry, RewardCardItem } from '../types';
+import {
+  GachaCard,
+  GachaHistoryEntry,
+  RewardCardItem,
+  WishCardRecord,
+} from '../types';
+import {
+  isWishCatalogTemplate,
+  LEGACY_REWARD_TEMPLATE_MAP,
+  WISH_CARD_CATALOG,
+} from '../services/wishCardCatalog';
+import { countWishByTemplate } from '../services/wishCardSync';
 import {
   Gem,
   Gift,
@@ -22,8 +33,11 @@ interface JewelryBoxTabProps {
   gachaCards: GachaCard[];
   gachaHistory: GachaHistoryEntry[];
   onUpdateGachaCards: (cards: GachaCard[], drawnCard?: GachaCard) => void;
-  rewardCards: RewardCardItem[];
-  onUpdateRewardCards: (rewards: RewardCardItem[]) => void;
+  rewardCards: RewardCardItem[]; // 家長自訂願望定義（內建五種已遷移為願望卡）
+  wishRecords: WishCardRecord[];
+  wishHistoryRedeemed: Record<string, number>;
+  wishSynced: boolean; // 是否已收到精靈島 wallet（未握手顯示本機快取）
+  onUseWishCard: (templateId: string) => void;
   onOpenCharacterModal: () => void;
   onShowBanner: (msg: string) => void;
   isSyncingCloud: boolean;
@@ -39,7 +53,10 @@ const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
   gachaHistory,
   onUpdateGachaCards,
   rewardCards,
-  onUpdateRewardCards,
+  wishRecords,
+  wishHistoryRedeemed,
+  wishSynced,
+  onUseWishCard,
   onOpenCharacterModal,
   onShowBanner,
   isSyncingCloud,
@@ -108,23 +125,103 @@ const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
     }, 900);
   };
 
-  const handleExchangeReward = (reward: RewardCardItem) => {
-    if (magicEnergy < reward.costPoints) {
-      onShowBanner(`💡 兌換「${reward.title}」需要 ${reward.costPoints} 點魔法能量喔！`);
-      return;
-    }
-    onUpdateEnergy(magicEnergy - reward.costPoints);
-    const updated = rewardCards.map(r =>
-      r.id === reward.id
-        ? {
-            ...r,
-            unlockedCount: r.unlockedCount + 1,
-            pendingRedeem: true,
-          }
-        : r
+  // 願望卡券包：只能在精靈島混抽抽到，教室不再用魔法能量兌換。
+  const wishCounts = countWishByTemplate(wishRecords);
+  const customWishDefs = rewardCards.filter(
+    r => !(r.id in LEGACY_REWARD_TEMPLATE_MAP) && !isWishCatalogTemplate(r.id)
+  );
+  const knownWishTemplateIds = new Set([
+    ...WISH_CARD_CATALOG.map(item => item.templateId),
+    ...customWishDefs.map(r => r.id),
+  ]);
+  // 券包裡有、但本機沒有定義的 template（例如家長刪掉自訂定義後）仍要顯示。
+  const unknownWishDefs = Array.from(
+    new Map(
+      wishRecords
+        .filter(r => !knownWishTemplateIds.has(r.templateId))
+        .map(r => [
+          r.templateId,
+          { templateId: r.templateId, name: r.name, emoji: r.emoji },
+        ])
+    ).values()
+  );
+
+  const handleUseWishCard = (templateId: string, name: string) => {
+    onUseWishCard(templateId);
+    onShowBanner(`🎁 已使用「${name}」！請找爸媽在「家長後台」打勾實現願望 ✨`);
+  };
+
+  const renderWishCard = (item: {
+    templateId: string;
+    name: string;
+    emoji: string;
+    tierLabel?: string;
+  }) => {
+    const counts = wishCounts[item.templateId] || {
+      pending: 0,
+      requested: 0,
+      redeemed: 0,
+    };
+    const redeemedTotal =
+      counts.redeemed + (wishHistoryRedeemed[item.templateId] || 0);
+    const notWonYet =
+      counts.pending + counts.requested + redeemedTotal === 0;
+    return (
+      <div
+        key={item.templateId}
+        className={`toy-card-3d rounded-[1.75rem] p-4 flex items-center gap-3.5 justify-between ${
+          notWonYet ? 'opacity-60 grayscale' : ''
+        }`}
+      >
+        <div className="w-14 h-14 rounded-2xl bg-amber-50 border-2 border-amber-200 flex items-center justify-center text-3xl shrink-0">
+          {item.emoji}
+        </div>
+
+        <div className="flex-1 min-w-0">
+          <h4 className="font-black text-base text-slate-800 leading-snug break-words">
+            {item.name}
+          </h4>
+          <div className="flex flex-wrap items-center gap-2 mt-1">
+            {item.tierLabel && (
+              <span className="text-xs font-black text-purple-700 bg-purple-50 px-2.5 py-0.5 rounded-full border border-purple-200">
+                {item.tierLabel}
+              </span>
+            )}
+            {notWonYet ? (
+              <span className="text-xs font-black text-slate-500">
+                還沒抽到，去精靈島抽獎吧
+              </span>
+            ) : (
+              <>
+                <span className="text-xs font-black text-pink-600 bg-pink-50 px-2.5 py-0.5 rounded-full border border-pink-200">
+                  持有 ×{counts.pending}
+                </span>
+                {counts.requested > 0 && (
+                  <span className="inline-flex items-center gap-1 text-xs font-black text-amber-700 bg-amber-100 px-2.5 py-0.5 rounded-full">
+                    <Clock size={12} /> 待實現 ×{counts.requested}
+                  </span>
+                )}
+                {redeemedTotal > 0 && (
+                  <span className="inline-flex items-center gap-1 text-xs font-black text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">
+                    <CheckCircle2 size={12} /> 已實現 {redeemedTotal} 次
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+
+        {counts.pending > 0 && (
+          <button
+            type="button"
+            onClick={() => handleUseWishCard(item.templateId, item.name)}
+            className="toy-btn-amber text-white px-4 py-2.5 rounded-2xl font-black text-xs sm:text-sm shrink-0 cursor-pointer"
+          >
+            使用這張
+          </button>
+        )}
+      </div>
     );
-    onUpdateRewardCards(updated);
-    onShowBanner(`🎁 成功兌換「${reward.title}」！請找爸媽在「家長後台」勾選實現願望 ✨`);
   };
 
   const rarityBadge = (rarity: GachaCard['rarity']) => {
@@ -544,56 +641,50 @@ const JewelryBoxTab: React.FC<JewelryBoxTabProps> = ({
         </div>
       )}
 
-      {/* 子分頁 3：願望獎勵卡 */}
+      {/* 子分頁 3：願望卡券包（精靈島混抽抽到、教室使用、家長後台核銷） */}
       {subTab === 'rewards' && (
         <div className="space-y-3.5">
-          <div className="toy-card-3d rounded-2xl p-4 bg-gradient-to-r from-rose-50 to-amber-50 flex items-center justify-between">
+          <div className="toy-card-3d rounded-2xl p-4 bg-gradient-to-r from-rose-50 to-amber-50 space-y-1">
             <p className="text-xs sm:text-sm font-black text-slate-700">
-              💖 雨晨可以用魔法能量兌換下面的「願望獎勵卡」，兌換後請爸媽到「家長後台」打勾實現喔！
+              💖 願望卡是在「精靈島」混抽抽到的實體大獎，用掉就沒了喔！抽到後在這裡按「使用這張」，再請爸媽到「家長後台」打勾實現。
             </p>
+            {!wishSynced && (
+              <p className="text-xs font-bold text-amber-700">
+                📌 目前顯示本機快取的券包；從精靈島開啟可同步最新券包。
+              </p>
+            )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            {rewardCards.map(reward => (
-              <div
-                key={reward.id}
-                className="toy-card-3d rounded-[1.75rem] p-4 flex items-center gap-3.5 justify-between"
-              >
-                <div className="w-14 h-14 rounded-2xl bg-amber-50 border-2 border-amber-200 flex items-center justify-center text-3xl shrink-0">
-                  {reward.emoji}
-                </div>
-
-                <div className="flex-1 min-w-0">
-                  <h4 className="font-black text-base text-slate-800 leading-snug break-words">
-                    {reward.title}
-                  </h4>
-                  <div className="flex flex-wrap items-center gap-2 mt-1">
-                    <span className="text-xs font-black text-pink-600 bg-pink-50 px-2.5 py-0.5 rounded-full border border-pink-200">
-                      需要 {reward.costPoints} 點
-                    </span>
-                    {reward.pendingRedeem && (
-                      <span className="inline-flex items-center gap-1 text-xs font-black text-amber-700 bg-amber-100 px-2.5 py-0.5 rounded-full">
-                        <Clock size={12} /> 等待爸媽打勾兌現
-                      </span>
-                    )}
-                    {reward.redeemedCount > 0 && (
-                      <span className="inline-flex items-center gap-1 text-xs font-black text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">
-                        <CheckCircle2 size={12} /> 已實現 {reward.redeemedCount} 次
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => handleExchangeReward(reward)}
-                  className="toy-btn-amber text-white px-4 py-2.5 rounded-2xl font-black text-xs sm:text-sm shrink-0 cursor-pointer"
-                >
-                  兌換願望
-                </button>
+          {(['最稀有大獎', '大獎', '幸運獎', '小驚喜'] as const).map(tierLabel => (
+            <div key={tierLabel} className="space-y-2.5">
+              <h3 className="font-black text-sm sm:text-base text-purple-800 px-1">
+                {tierLabel}
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                {WISH_CARD_CATALOG.filter(item => item.tierLabel === tierLabel).map(
+                  item => renderWishCard(item)
+                )}
               </div>
-            ))}
-          </div>
+            </div>
+          ))}
+
+          {(customWishDefs.length > 0 || unknownWishDefs.length > 0) && (
+            <div className="space-y-2.5">
+              <h3 className="font-black text-sm sm:text-base text-purple-800 px-1">
+                家長自訂願望
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                {customWishDefs.map(def =>
+                  renderWishCard({
+                    templateId: def.id,
+                    name: def.title,
+                    emoji: def.emoji,
+                  })
+                )}
+                {unknownWishDefs.map(item => renderWishCard(item))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

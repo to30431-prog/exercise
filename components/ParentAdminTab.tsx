@@ -1,5 +1,16 @@
 import React, { useState, useRef } from 'react';
-import { GachaCard, Grade2Question, RewardCardItem } from '../types';
+import {
+  GachaCard,
+  Grade2Question,
+  RewardCardItem,
+  WishCardRecord,
+} from '../types';
+import {
+  isWishCatalogTemplate,
+  LEGACY_REWARD_TEMPLATE_MAP,
+  WISH_CARD_CATALOG,
+} from '../services/wishCardCatalog';
+import { countWishByTemplate } from '../services/wishCardSync';
 import { GRADE2_QUESTIONS, SUBJECT_NAMES } from '../src/data/grade2Questions';
 import { ANSWERED_IDS_KEY } from '../services/geminiService';
 import { getParentPin, setParentPin } from '../services/academyStateService';
@@ -37,8 +48,16 @@ interface ParentAdminTabProps {
   onUpdateEnergy: (newEnergy: number) => void;
   gachaCards: GachaCard[];
   onUpdateGachaCards: (cards: GachaCard[]) => void;
-  rewardCards: RewardCardItem[];
+  rewardCards: RewardCardItem[]; // 家長自訂願望定義（內建五種已遷移為願望卡）
   onUpdateRewardCards: (rewards: RewardCardItem[]) => void;
+  wishRecords: WishCardRecord[];
+  wishHistoryRedeemed: Record<string, number>;
+  onRedeemWishCard: (recordId: string) => void;
+  onGrantWishCard: (definition: {
+    templateId: string;
+    name: string;
+    emoji: string;
+  }) => void;
   customQuestions: Grade2Question[];
   onUpdateCustomQuestions: (questions: Grade2Question[]) => void;
   onRefreshProgress: () => void;
@@ -57,6 +76,10 @@ const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
   onUpdateGachaCards,
   rewardCards,
   onUpdateRewardCards,
+  wishRecords,
+  wishHistoryRedeemed,
+  onRedeemWishCard,
+  onGrantWishCard,
   customQuestions,
   onUpdateCustomQuestions,
   onRefreshProgress,
@@ -101,7 +124,6 @@ const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
   // 新增獎勵表單
   const [newRewardTitle, setNewRewardTitle] = useState('');
   const [newRewardEmoji, setNewRewardEmoji] = useState('🎁');
-  const [newRewardCost, setNewRewardCost] = useState(100);
 
   // 區分「待審核卡片」與「已審核抽獎卡片」
   const pendingReviewCards = gachaCards.filter(c => c.approved === false);
@@ -477,25 +499,24 @@ const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
     onShowBanner('🔄 已重置所有已答題目紀錄，開啟全新一輪修煉！');
   };
 
-  // 3. 獎勵勾選核銷與新增
-  const handleToggleRewardCheck = (rewardId: string) => {
-    const updated = rewardCards.map(r => {
-      if (r.id !== rewardId) return r;
-      if (r.pendingRedeem) {
-        return {
-          ...r,
-          pendingRedeem: false,
-          redeemedCount: r.redeemedCount + 1,
-        };
-      } else {
-        return {
-          ...r,
-          pendingRedeem: true,
-        };
-      }
-    });
-    onUpdateRewardCards(updated);
-    onShowBanner('✅ 已更新雨晨的獎勵卡勾選狀態！');
+  // 3. 願望卡核銷佇列與家長自訂願望（願望卡只能精靈島混抽抽到，
+  // 自訂願望不進抽獎池、由家長手動發放；不再有能量點數門檻）
+  const wishCounts = countWishByTemplate(wishRecords);
+  const requestedWishRecords = wishRecords
+    .filter(r => r.status === 'requested')
+    .sort((a, b) => a.wonTimestamp - b.wonTimestamp);
+  const customWishDefs = rewardCards.filter(
+    r => !(r.id in LEGACY_REWARD_TEMPLATE_MAP) && !isWishCatalogTemplate(r.id)
+  );
+
+  const handleRedeemWishCard = (record: WishCardRecord) => {
+    onRedeemWishCard(record.recordId);
+    onShowBanner(`✅ 已核銷「${record.name}」，願望實現囉！`);
+  };
+
+  const handleGrantWishCard = (def: RewardCardItem) => {
+    onGrantWishCard({ templateId: def.id, name: def.title, emoji: def.emoji });
+    onShowBanner(`🎁 已發放一張「${def.title}」到雨晨的願望卡券包！`);
   };
 
   const handleAddRewardCard = () => {
@@ -507,14 +528,14 @@ const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
       id: `reward_${Date.now()}`,
       title: newRewardTitle.trim(),
       emoji: newRewardEmoji || '🎁',
-      costPoints: Math.max(10, Number(newRewardCost) || 100),
+      costPoints: 0, // 願望卡改制後不再用能量兌換，保留欄位供舊資料相容
       unlockedCount: 0,
       redeemedCount: 0,
       pendingRedeem: false,
     };
     onUpdateRewardCards([item, ...rewardCards]);
     setNewRewardTitle('');
-    onShowBanner(`🎁 已新增獎勵卡「${item.title}」！`);
+    onShowBanner(`🎁 已新增自訂願望「${item.title}」，按「發放一張」給雨晨！`);
   };
 
   const handleDeleteRewardCard = (id: string) => {
@@ -822,7 +843,7 @@ const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
           } py-3 px-3 rounded-2xl font-black text-xs sm:text-base flex items-center justify-center gap-1.5 cursor-pointer`}
         >
           <CheckSquare size={18} className="text-emerald-600 shrink-0" />
-          <span>獎勵勾選 ({rewardCards.filter(r => r.pendingRedeem).length} 待兌現)</span>
+          <span>獎勵勾選 ({requestedWishRecords.length} 待實現)</span>
         </button>
       </div>
 
@@ -1198,12 +1219,49 @@ const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
         </div>
       )}
 
-      {/* 後台分頁 3：獎勵勾選與核銷 */}
+      {/* 後台分頁 3：願望卡核銷佇列與家長自訂願望 */}
       {section === 'rewards' && (
         <div className="space-y-4">
           <div className="toy-card-3d rounded-[2rem] p-4 sm:p-5 space-y-3">
+            <h3 className="font-black text-base sm:text-lg text-slate-800">
+              ✅ 待實現願望卡（雨晨已使用、等爸媽打勾核銷，可多張排隊）
+            </h3>
+            {requestedWishRecords.length === 0 ? (
+              <p className="text-sm font-bold text-slate-500">
+                目前沒有待實現的願望卡。願望卡在精靈島混抽抽到，雨晨在首飾盒按「使用這張」後會出現在這裡。
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {requestedWishRecords.map(record => (
+                  <div
+                    key={record.recordId}
+                    className="rounded-2xl p-4 border-2 flex items-center justify-between gap-3 bg-amber-50/90 border-amber-300"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-12 h-12 rounded-2xl bg-white border border-amber-200 flex items-center justify-center text-2xl shrink-0">
+                        {record.emoji}
+                      </div>
+                      <h4 className="font-black text-sm sm:text-base text-slate-800 break-words">
+                        {record.name}
+                      </h4>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRedeemWishCard(record)}
+                      className="px-4 py-2 rounded-xl font-black text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer transition-all bg-emerald-500 hover:bg-emerald-600 text-white shadow-sm shrink-0"
+                    >
+                      <CheckSquare size={16} />
+                      <span>打勾核銷一張</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="toy-card-3d rounded-[2rem] p-4 sm:p-5 space-y-3">
             <h3 className="font-black text-lg text-emerald-800">
-              🎁 新增給雨晨的願望獎勵卡
+              🎁 新增家長自訂願望（不進抽獎池、由家長手動發放）
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
               <input
@@ -1213,89 +1271,110 @@ const ParentAdminTab: React.FC<ParentAdminTabProps> = ({
                 placeholder="獎勵內容（例如：去吃迴轉壽司）"
                 className="sm:col-span-2 px-3.5 py-2 rounded-xl border-2 border-emerald-200 font-bold text-sm"
               />
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={newRewardEmoji}
-                  onChange={e => setNewRewardEmoji(e.target.value)}
-                  className="w-14 px-2 py-2 rounded-xl border-2 border-emerald-200 text-center text-base"
-                />
-                <input
-                  type="number"
-                  value={newRewardCost}
-                  onChange={e => setNewRewardCost(Number(e.target.value))}
-                  min={10}
-                  step={10}
-                  className="flex-1 px-3 py-2 rounded-xl border-2 border-emerald-200 font-black text-sm text-emerald-800"
-                />
-              </div>
+              <input
+                type="text"
+                value={newRewardEmoji}
+                onChange={e => setNewRewardEmoji(e.target.value)}
+                className="w-14 px-2 py-2 rounded-xl border-2 border-emerald-200 text-center text-base"
+              />
               <button
                 type="button"
                 onClick={handleAddRewardCard}
                 className="toy-btn-amber text-white px-4 py-2 rounded-xl font-black text-sm flex items-center justify-center gap-1 cursor-pointer"
               >
-                <Plus size={16} /> 新增獎勵
+                <Plus size={16} /> 新增自訂願望
               </button>
             </div>
           </div>
 
           <div className="toy-card-3d rounded-[2rem] p-4 sm:p-5 space-y-3">
             <h3 className="font-black text-base sm:text-lg text-slate-800">
-              ✅ 雨晨的獎勵卡勾選清單（點擊右側按鈕即可打勾核銷願望）
+              🎟️ 願望卡券包總覽（持有 / 待實現 / 已實現）
             </h3>
-
             <div className="space-y-2.5">
-              {rewardCards.map(reward => (
-                <div
-                  key={reward.id}
-                  className={`rounded-2xl p-4 border-2 flex items-center justify-between gap-3 ${
-                    reward.pendingRedeem
-                      ? 'bg-amber-50/90 border-amber-300'
-                      : 'bg-white border-slate-200'
-                  }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-12 h-12 rounded-2xl bg-white border border-amber-200 flex items-center justify-center text-2xl shrink-0">
-                      {reward.emoji}
-                    </div>
-                    <div className="min-w-0">
-                      <h4 className="font-black text-sm sm:text-base text-slate-800 break-words">
-                        {reward.title}
-                      </h4>
-                      <div className="flex flex-wrap items-center gap-2 mt-1">
+              {WISH_CARD_CATALOG.map(item => {
+                const counts = wishCounts[item.templateId] || {
+                  pending: 0,
+                  requested: 0,
+                  redeemed: 0,
+                };
+                const redeemedTotal =
+                  counts.redeemed + (wishHistoryRedeemed[item.templateId] || 0);
+                return (
+                  <div
+                    key={item.templateId}
+                    className="rounded-2xl p-3.5 border-2 flex items-center justify-between gap-3 bg-white border-slate-200"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-11 h-11 rounded-2xl bg-white border border-amber-200 flex items-center justify-center text-2xl shrink-0">
+                        {item.emoji}
+                      </div>
+                      <div className="min-w-0">
+                        <h4 className="font-black text-sm sm:text-base text-slate-800 break-words">
+                          {item.name}
+                        </h4>
                         <span className="text-xs font-bold text-slate-500">
-                          門檻：{reward.costPoints} 點
-                        </span>
-                        <span className="text-xs font-black text-emerald-700">
-                          已幫雨晨實現：{reward.redeemedCount} 次
+                          {item.tierLabel}・精靈島混抽
                         </span>
                       </div>
                     </div>
+                    <span className="text-xs sm:text-sm font-black text-slate-700 shrink-0">
+                      持有 {counts.pending}・待實現 {counts.requested}・已實現{' '}
+                      {redeemedTotal}
+                    </span>
                   </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleRewardCheck(reward.id)}
-                      className={`px-4 py-2 rounded-xl font-black text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer transition-all ${
-                        reward.pendingRedeem
-                          ? 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-sm'
-                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                      }`}
-                    >
-                      <CheckSquare size={16} />
-                      <span>{reward.pendingRedeem ? '打勾完成兌現' : '已核銷 (點此設為待兌現)'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteRewardCard(reward.id)}
-                      className="p-1.5 text-slate-400 hover:text-rose-500 cursor-pointer"
-                    >
-                      <Trash2 size={16} />
-                    </button>
+                );
+              })}
+              {customWishDefs.map(def => {
+                const counts = wishCounts[def.id] || {
+                  pending: 0,
+                  requested: 0,
+                  redeemed: 0,
+                };
+                const redeemedTotal =
+                  counts.redeemed + (wishHistoryRedeemed[def.id] || 0);
+                return (
+                  <div
+                    key={def.id}
+                    className="rounded-2xl p-3.5 border-2 flex items-center justify-between gap-3 bg-emerald-50/60 border-emerald-200"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-11 h-11 rounded-2xl bg-white border border-amber-200 flex items-center justify-center text-2xl shrink-0">
+                        {def.emoji}
+                      </div>
+                      <div className="min-w-0">
+                        <h4 className="font-black text-sm sm:text-base text-slate-800 break-words">
+                          {def.title}
+                        </h4>
+                        <span className="text-xs font-bold text-slate-500">
+                          家長自訂・手動發放
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-xs sm:text-sm font-black text-slate-700">
+                        持有 {counts.pending}・待實現 {counts.requested}・已實現{' '}
+                        {redeemedTotal}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleGrantWishCard(def)}
+                        className="px-3.5 py-2 rounded-xl font-black text-xs sm:text-sm bg-emerald-500 hover:bg-emerald-600 text-white shadow-sm cursor-pointer"
+                      >
+                        發放一張
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteRewardCard(def.id)}
+                        className="p-1.5 text-slate-400 hover:text-rose-500 cursor-pointer"
+                        aria-label={`刪除自訂願望 ${def.title}`}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>

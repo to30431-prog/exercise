@@ -184,11 +184,8 @@ export function buildCardSyncMessage(
   };
 }
 
-export function postToIsland(
-  kind: CardSyncMessage['kind'],
-  collectedCardIds: string[]
-): void {
-  const message = buildCardSyncMessage(kind, collectedCardIds);
+// 通用島上訊息投遞（收藏同步與願望卡 wish-sync 共用同一握手路徑）。
+export function postMessageToIsland(message: unknown): void {
   // 優先回覆實際送訊息來的島上視窗（精確 origin）。
   if (islandWindow && islandOrigin && !islandWindow.closed) {
     islandWindow.postMessage(message, islandOrigin);
@@ -203,4 +200,11 @@ export function postToIsland(
   for (const origin of ELF_ISLAND_ORIGINS) {
     window.opener.postMessage(message, origin);
   }
+}
+
+export function postToIsland(
+  kind: CardSyncMessage['kind'],
+  collectedCardIds: string[]
+): void {
+  postMessageToIsland(buildCardSyncMessage(kind, collectedCardIds));
 }

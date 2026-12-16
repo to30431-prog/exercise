@@ -70,15 +70,43 @@ export interface GachaHistoryEntry {
   drawnAt: string;
 }
 
-// 真實生活獎勵卡（雨晨許願或抽到、家長後台勾選兌換）
+// 舊版真實生活獎勵卡定義。願望卡改制後不再用魔法能量兌換：
+// 內建五種已遷移為願望卡 templateId（見 services/wishCardCatalog.ts），
+// 家長自訂願望保留定義、由家長後台手動發放，不進精靈島抽獎池。
+// costPoints / unlockedCount / redeemedCount / pendingRedeem 僅供舊資料遷移讀取。
 export interface RewardCardItem {
   id: string;
   title: string;
   emoji: string;
   costPoints: number;
-  unlockedCount: number; // 已擁有張數
-  redeemedCount: number; // 家長已勾選兌換次數
-  pendingRedeem: boolean; // 是否正等待家長勾選完成
+  unlockedCount: number; // 舊制已擁有張數（遷移用）
+  redeemedCount: number; // 舊制家長已勾選兌換次數（遷移為歷史已實現）
+  pendingRedeem: boolean; // 舊制是否正等待家長勾選完成（遷移用）
+}
+
+// 願望卡券包紀錄（wish-sync v1）：一張抽到的願望卡一筆，帳本在精靈島端。
+export type WishCardStatus = 'pending' | 'requested' | 'redeemed';
+
+export interface WishCardRecord {
+  recordId: string;
+  templateId: string;
+  name: string;
+  emoji: string;
+  status: WishCardStatus; // pending 持有中 / requested 待實現 / redeemed 已實現
+  wonTimestamp: number;
+}
+
+// 教室 → 精靈島的願望卡事件（wish-sync v1），島上以 eventId 去重、ack 回覆。
+export interface WishSyncEvent {
+  eventId: string;
+  type: 'use' | 'redeem' | 'migrate';
+  recordId?: string;
+  templateId?: string;
+  name?: string;
+  emoji?: string;
+  status?: WishCardStatus;
+  count?: number;
+  createdAt: number;
 }
 
 // 畫布作品儲存
