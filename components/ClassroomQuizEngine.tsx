@@ -22,6 +22,18 @@ import {
 } from '../src/services/speechService';
 import { SUBJECT_NAMES } from '../src/data/grade2Questions';
 import { postExamComplete } from '../services/examEvent';
+import {
+  loadAdaptiveState,
+  saveAdaptiveState,
+  recordFirstAttempt,
+  sortByDifficultyProximity,
+  praiseForCorrect,
+  praiseForRetryCorrect,
+  hintForWrong,
+  buildRoundSummary,
+  recordRoundSummary,
+  RoundSummary,
+} from '../services/learningMotivation';
 import DrawingBoard, { DrawingBoardHandle } from './DrawingBoard';
 import Mascot from './Mascot';
 import {
@@ -65,6 +77,81 @@ const Confetti: React.FC = () => (
       </div>
     ))}
     <style>{`@keyframes confetti-fall { 0% { transform: translateY(0) rotate(0deg); opacity: 1; } 100% { transform: translateY(110vh) rotate(720deg); opacity: 0; } }`}</style>
+  </div>
+);
+
+// 即時回饋音效：用 WebAudio 合成，不需音檔。答對是上揚琶音、
+// 重試答對是更盛大的小號角、答錯只有柔和的低音（不羞辱、不用錯誤蜂鳴）。
+const playFeedbackSound = (kind: 'correct' | 'retryCorrect' | 'hint') => {
+  try {
+    const AudioCtor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtor) return;
+    const ctx = new AudioCtor();
+    const notes =
+      kind === 'correct'
+        ? [523.25, 659.25, 783.99]
+        : kind === 'retryCorrect'
+          ? [523.25, 659.25, 783.99, 1046.5, 1318.51]
+          : [392.0];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const start = ctx.currentTime + i * 0.11;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(kind === 'hint' ? 0.06 : 0.16, start + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.45);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.5);
+    });
+    window.setTimeout(() => ctx.close().catch(() => undefined), 1200);
+  } catch {
+    // 音效失敗不影響作答
+  }
+};
+
+// 答對星星爆發動畫（重試答對時星星更多、更大）。
+const StarBurst: React.FC<{ big?: boolean }> = ({ big = false }) => (
+  <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+    {[...Array(big ? 28 : 16)].map((_, i) => {
+      const angle = (i / (big ? 28 : 16)) * Math.PI * 2;
+      const dist = (big ? 130 : 90) + (i % 4) * 22;
+      return (
+        <span
+          key={i}
+          className="absolute left-1/2 top-1/2"
+          style={
+            {
+              fontSize: big ? 26 : 20,
+              animation: `star-burst 0.9s ease-out forwards`,
+              '--burst-x': `${Math.cos(angle) * dist}px`,
+              '--burst-y': `${Math.sin(angle) * dist}px`,
+            } as React.CSSProperties
+          }
+        >
+          ⭐
+        </span>
+      );
+    })}
+    <style>{`
+      @keyframes star-burst {
+        0% { transform: translate(-50%, -50%) scale(0.4); opacity: 1; }
+        100% { transform: translate(calc(-50% + var(--burst-x)), calc(-50% + var(--burst-y))) scale(1.15) rotate(160deg); opacity: 0; }
+      }
+      @keyframes feedback-pop {
+        0% { transform: scale(0.7); opacity: 0; }
+        60% { transform: scale(1.06); opacity: 1; }
+        100% { transform: scale(1); opacity: 1; }
+      }
+      .feedback-pop { animation: feedback-pop 0.35s ease-out; }
+      @media (prefers-reduced-motion: reduce) {
+        .feedback-pop { animation: none; }
+      }
+    `}</style>
   </div>
 );
 
@@ -335,6 +422,14 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
     answered: 0,
     total: 500,
   });
+  // 每題即時回饋：答對稱讚 / 答錯提示重試 / 重試答對盛大肯定 / 公布答案。
+  const [attemptFeedback, setAttemptFeedback] = useState<{
+    kind: 'correct' | 'retryCorrect' | 'hint' | 'revealed';
+    title: string;
+    message: string;
+  } | null>(null);
+  const [roundSummary, setRoundSummary] = useState<RoundSummary | null>(null);
+  const questionShownAtRef = useRef<number>(Date.now());
 
   const drawingBoardRef = useRef<DrawingBoardHandle>(null);
   const roundStartedAtRef = useRef<number>(Date.now());
@@ -611,6 +706,13 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
   // 回首頁停止朗讀。閩南題自動播真人錄音，不用 TTS 唸台語詞。
   const currentProblemId = problems[currentIndex]?.id;
   useEffect(() => {
+    if (screen === 'Practice' && !attemptFeedback) {
+      questionShownAtRef.current = Date.now();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen, currentIndex, currentProblemId, attemptFeedback]);
+
+  useEffect(() => {
     if (screen === 'Home') {
       stopAllSpeech();
       return;
@@ -638,6 +740,8 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
     }
 
     roundStartedAtRef.current = Date.now();
+    setAttemptFeedback(null);
+    setRoundSummary(null);
     const result = drawLocalProblems({ subject, count: ROUND_TOTAL });
     setProblems(result.problems);
     saveToCache(result.problems);
@@ -659,6 +763,8 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
     setFeedback('露娜老師正在施展魔法，為雨晨量身打造 108 課綱新題目... ✨');
     try {
       roundStartedAtRef.current = Date.now();
+      setAttemptFeedback(null);
+      setRoundSummary(null);
       const result = await summonAiProblems({ subject, count: ROUND_TOTAL });
       setProblems(result.problems);
       saveToCache(result.problems);
@@ -675,30 +781,128 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
     }
   };
 
+  // 每題最多嘗試 3 次（第一次＋2 次重試）：給足重試機會自己想出來，
+  // 又避免無限亂猜到挫折；第 3 次還沒對就溫和公布答案＋解析再前進。
+  const MAX_ATTEMPTS = 3;
+
   const handleSelectOption = (optionText: string) => {
-    const imgData = textToImage(optionText);
-    handleNextProblem(imgData, optionText);
+    if (attemptFeedback || loading) return;
+    const problem = problems[currentIndex];
+    if (!problem || problem.type !== 'choice') return;
+    if (problem.wrongChoices?.includes(optionText)) return;
+    // 答題當下先停題目朗讀／閩南錄音，回饋語音才不會重疊
+    stopAllSpeech();
+
+    const isCorrect = String(optionText).trim() === String(problem.answer).trim();
+    const attemptCount = (problem.attemptCount ?? 0) + 1;
+    const isFirstAttempt = attemptCount === 1;
+    const updated = [...problems];
+    const current = { ...problem, attemptCount };
+    if (isFirstAttempt) {
+      current.firstChoice = optionText;
+      current.firstCorrect = isCorrect;
+      current.userChoice = optionText;
+      current.userImage = textToImage(optionText);
+      // 難度自適應只看第一次作答；答太快（疑似亂猜）不計入升降難。
+      const { state: nextAdaptive, counted } = recordFirstAttempt(loadAdaptiveState(), {
+        subject: problem.subject,
+        correct: isCorrect,
+        responseMs: Date.now() - questionShownAtRef.current,
+      });
+      if (counted) saveAdaptiveState(nextAdaptive);
+    }
+
+    if (isCorrect) {
+      current.retryCorrect = !isFirstAttempt;
+      updated[currentIndex] = current;
+      setProblems(updated);
+      saveToCache(updated);
+      setMascotEmotion('happy');
+      if (isFirstAttempt) {
+        const praise = praiseForCorrect(problem);
+        playFeedbackSound('correct');
+        setAttemptFeedback({ kind: 'correct', title: '🎉 答對了！', message: praise });
+        if (autoRead) speak(praise);
+      } else {
+        const praise = praiseForRetryCorrect(problem);
+        playFeedbackSound('retryCorrect');
+        setAttemptFeedback({ kind: 'retryCorrect', title: '💪 你想出來了！', message: praise });
+        if (autoRead) speak(praise);
+      }
+      return;
+    }
+
+    // 答錯：不扣分、不羞辱，灰掉選錯的選項，給關鍵字提示再試一次。
+    current.wrongChoices = [...(problem.wrongChoices ?? []), optionText];
+    updated[currentIndex] = current;
+    setProblems(updated);
+    saveToCache(updated);
+    setMascotEmotion('thinking');
+    if (attemptCount >= MAX_ATTEMPTS) {
+      const message = `答案是「${problem.answer}」。${problem.explanation || ''}`;
+      setAttemptFeedback({
+        kind: 'revealed',
+        title: '🌱 我們一起看答案',
+        message,
+      });
+      if (autoRead) speak(`答案是${problem.answer}。下次你一定可以！`);
+    } else {
+      const hint = hintForWrong(problem, attemptCount);
+      playFeedbackSound('hint');
+      setAttemptFeedback({ kind: 'hint', title: '💡 差一點點', message: hint });
+      if (autoRead) speak(hint);
+    }
+  };
+
+  // 回饋看完後前進：下一題依最新自適應難度從剩餘題目挑最接近目標級別的，
+  // 到期錯題重出仍優先（排在一般題之前，不被難度排序擠掉）。
+  const advanceToNext = () => {
+    stopAllSpeech();
+    setAttemptFeedback(null);
+    const updated = [...problems];
+    updated[currentIndex] = { ...updated[currentIndex], status: 'pending' };
+
+    if (currentIndex >= ROUND_TOTAL - 1) {
+      setProblems(updated);
+      saveToCache(updated);
+      handleSubmitAll(updated);
+      return;
+    }
+
+    const remaining = updated.slice(currentIndex + 1);
+    const dueWrong = remaining.filter(p => p.isDueWrongReview);
+    const normal = remaining.filter(p => !p.isDueWrongReview);
+    const reordered = [
+      ...dueWrong,
+      ...sortByDifficultyProximity(normal, loadAdaptiveState()),
+    ].map((p, i) => ({ ...p, status: (i === 0 ? 'current' : 'pending') as MathProblem['status'] }));
+    const nextProblems = [...updated.slice(0, currentIndex + 1), ...reordered];
+    setProblems(nextProblems);
+    saveToCache(nextProblems);
+    setCurrentIndex(currentIndex + 1);
+    setFeedback(nextProblems[currentIndex + 1].question);
+    setMascotEmotion('idle');
+    drawingBoardRef.current?.clear();
   };
 
   const handleNextProblem = (imageData: string, userChoice?: string) => {
-    // 切題先停止上一題朗讀／錄音，避免唸到下一題還在播
+    // 手寫題（無選項可即時判定）維持舊流程：作答後直接下一題、批改頁結算。
     stopAllSpeech();
     const updated = [...problems];
     updated[currentIndex].userImage = imageData;
     updated[currentIndex].userChoice = userChoice;
     updated[currentIndex].status = 'pending';
-
+    setProblems(updated);
+    saveToCache(updated);
     if (currentIndex < ROUND_TOTAL - 1) {
       const nextIdx = currentIndex + 1;
       updated[nextIdx].status = 'current';
-      setProblems(updated);
+      setProblems([...updated]);
       saveToCache(updated);
       setCurrentIndex(nextIdx);
       setFeedback(updated[nextIdx].question);
       drawingBoardRef.current?.clear();
     } else {
-      setProblems(updated);
-      saveToCache(updated);
       handleSubmitAll(updated);
     }
   };
@@ -719,30 +923,41 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
       });
       setProblems(graded);
       saveToCache(graded);
-      const totalRight = graded.filter(p => p.status === 'correct').length;
+      // 計分看第一次作答（誠實分數）；手寫題沒有第一次判定時以批改結果為準。
+      const isFirstRight = (p: MathProblem) =>
+        p.firstCorrect ?? p.status === 'correct';
+      const totalRight = graded.filter(isFirstRight).length;
+      const retryRight = graded.filter(p => p.retryCorrect).length;
       setCorrectCount(totalRight);
 
-      // 每答對 1 題獲得 15 枚學院星星幣 + 20 點隨行精靈經驗
-      const earnedCoins = totalRight * 15;
-      const earnedPetExp = totalRight * 20;
+      // 獎勵規則不變：每題上限 15 枚星星幣 + 20 點精靈經驗，只給一次。
+      // 第一次答對、重試答對、批改頁訂正答對都算「這一題的 15 幣」，
+      // 重試不會多給、也不能重複刷（與舊制訂正補給總額相同，只是提前給）。
+      const eventuallyRight = graded.filter(
+        p => isFirstRight(p) || p.retryCorrect
+      ).length;
+      const earnedCoins = eventuallyRight * 15;
+      const earnedPetExp = eventuallyRight * 20;
       setLastEarnedCoins(earnedCoins);
 
+      // 錯題本記第一次答錯的題（重試答對也記，間隔重出再鞏固一次）；
+      // correctIds 只放第一次答對，重試答對不會把錯題從本子裡消掉。
       const wrongItems = graded
-        .filter(p => p.status === 'incorrect')
+        .filter(p => !isFirstRight(p))
         .map(p => ({
           questionId: p.id,
           subject: p.subject,
           topic: p.topic,
           question: p.question,
           answer: String(p.answer),
-          wrongChoice: p.userChoice,
+          wrongChoice: p.firstChoice ?? p.userChoice,
         }));
 
       onCompleteRound({
         earnedCoins,
         earnedPetExp,
         wrongItems,
-        correctIds: graded.filter(p => p.status === 'correct').map(p => p.id),
+        correctIds: graded.filter(isFirstRight).map(p => p.id),
       });
 
       // 通知精靈島本輪考試完成（同一輪只產生一個 eventId，重送沿用同 id）。
@@ -750,16 +965,32 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
         roundSignature: [
           selectedSubject,
           roundStartedAtRef.current,
-          ...graded.map(p => `${p.id}:${p.userChoice ?? ''}`),
+          ...graded.map(p => `${p.id}:${p.firstChoice ?? p.userChoice ?? ''}`),
         ].join('|'),
         subject: selectedSubject,
         correctCount: totalRight,
         total: graded.length,
       });
 
-      if (totalRight > 0) {
+      // 進步總結：讀上一輪同科目紀錄比較，沒有上次就只講今天；不新增獎勵。
+      const adaptiveBeforeSummary = loadAdaptiveState();
+      const summary = buildRoundSummary(adaptiveBeforeSummary, {
+        subject: selectedSubject,
+        firstCorrect: totalRight,
+        retryCorrect: retryRight,
+        total: graded.length,
+        topicsLearned: graded
+          .filter(p => isFirstRight(p) || p.retryCorrect)
+          .map(p => p.topic),
+      });
+      saveAdaptiveState(recordRoundSummary(adaptiveBeforeSummary, summary.record));
+      setRoundSummary(summary);
+
+      if (earnedCoins > 0) {
         onShowBanner(
-          `🎉 答對 ${totalRight} 題！獲得 +${earnedCoins} 學院星星幣 ✨`
+          retryRight > 0
+            ? `🎉 第一次答對 ${totalRight} 題、重試答對 ${retryRight} 題！獲得 +${earnedCoins} 學院星星幣 ✨`
+            : `🎉 答對 ${totalRight} 題！獲得 +${earnedCoins} 學院星星幣 ✨`
         );
       }
 
@@ -1094,6 +1325,39 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
           </div>
         </div>
 
+        {roundSummary && (
+          <div className="toy-card-3d rounded-3xl p-4 sm:p-5 border-amber-300 bg-amber-50/60">
+            <div className="flex items-start justify-between gap-3">
+              <h3 className="text-xl sm:text-2xl font-black text-amber-800 leading-snug">
+                {roundSummary.headline}
+              </h3>
+              <button
+                type="button"
+                onClick={() =>
+                  speak(
+                    `${roundSummary.headline.replace(/[🌟💪🌱]/g, '')}。${roundSummary.lines.join('。')}`
+                  )
+                }
+                className="p-2 rounded-full bg-white text-amber-600 shadow-sm hover:scale-110 transition-transform cursor-pointer shrink-0"
+                title="朗讀進步總結"
+                aria-label="朗讀進步總結"
+              >
+                <Volume2 size={20} />
+              </button>
+            </div>
+            <ul className="mt-2 space-y-1.5">
+              {roundSummary.lines.map((line, i) => (
+                <li
+                  key={i}
+                  className="text-base sm:text-lg font-black text-slate-700 leading-relaxed"
+                >
+                  ⭐ {line}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         <div className="space-y-3.5">
           {problems.map((p, idx) => {
             const badgeStyle = SUBJECT_BADGE_STYLES[p.subject] || SUBJECT_BADGE_STYLES.math;
@@ -1101,7 +1365,7 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
               <div
                 key={p.id || idx}
                 className={`toy-card-3d rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row gap-4 items-start sm:items-center ${
-                  p.status === 'correct' ? 'border-emerald-300' : 'border-rose-300'
+                  p.status === 'correct' || p.retryCorrect ? 'border-emerald-300' : 'border-rose-300'
                 }`}
               >
                 <div className="w-14 h-14 bg-amber-50 rounded-2xl overflow-hidden border-2 border-purple-200 flex-shrink-0 flex items-center justify-center shadow-inner">
@@ -1125,9 +1389,14 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
                         ✨ AI 魔法題
                       </span>
                     )}
+                    {p.retryCorrect && (
+                      <span className="bg-emerald-100 text-emerald-700 border border-emerald-300 text-xs font-black px-2.5 py-0.5 rounded-full">
+                        💪 重試答對了，沒有放棄！
+                      </span>
+                    )}
                     {p.userChoice && (
                       <span className="text-xs font-bold text-slate-500">
-                        雨晨選擇：「{p.userChoice}」
+                        {p.retryCorrect ? '第一次選擇' : '雨晨選擇'}：「{p.userChoice}」
                       </span>
                     )}
                   </div>
@@ -1137,7 +1406,9 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
                   <div className="flex items-start gap-2">
                     <p
                       className={`text-sm font-bold leading-relaxed break-words flex-1 ${
-                        p.status === 'correct' ? 'text-emerald-700' : 'text-rose-600'
+                        p.status === 'correct' || p.retryCorrect
+                          ? 'text-emerald-700'
+                          : 'text-rose-600'
                       }`}
                     >
                       {p.aiFeedback || p.explanation}
@@ -1160,7 +1431,7 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
                     </button>
                   </div>
                 </div>
-                {p.status === 'correct' ? (
+                {p.status === 'correct' || p.retryCorrect ? (
                   <div className="flex items-center gap-1.5 text-emerald-600 font-black text-sm shrink-0 self-end sm:self-center">
                     <CheckCircle2 size={32} className="text-emerald-500" />
                   </div>
@@ -1350,6 +1621,18 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
         </div>
       </div>
 
+      {/* 本輪進度星星：⭐ 第一次答對、💪 重試答對、● 還沒答（進步看得見） */}
+      <div
+        className="flex items-center justify-center gap-2 text-2xl"
+        aria-label="本輪答題進度"
+      >
+        {problems.slice(0, ROUND_TOTAL).map((p, i) => (
+          <span key={p.id || i} className={i === currentIndex ? 'scale-125' : ''}>
+            {p.firstCorrect ? '⭐' : p.retryCorrect ? '💪' : p.firstChoice ? '🌱' : '⚪'}
+          </span>
+        ))}
+      </div>
+
       <div className="flex flex-col sm:flex-row items-center gap-3.5">
         <Mascot emotion={mascotEmotion} className="w-20 h-20 sm:w-24 sm:h-24 flex-shrink-0" />
         <div className="w-full flex-1 toy-card-3d rounded-[2rem] p-4 sm:p-6 flex flex-col justify-center gap-2.5">
@@ -1428,12 +1711,19 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
                       'bg-amber-500 text-white',
                       'bg-purple-500 text-white',
                     ];
+                    const isWrongChoice =
+                      currentProblem.wrongChoices?.includes(option) ?? false;
                     return (
                       <button
                         key={i}
                         type="button"
+                        disabled={isWrongChoice || !!attemptFeedback}
                         onClick={() => handleSelectOption(option)}
-                        className="toy-option-3d rounded-[1.75rem] flex items-center gap-3.5 px-5 py-4 group cursor-pointer text-left select-none"
+                        className={`toy-option-3d rounded-[1.75rem] flex items-center gap-3.5 px-5 py-4 group text-left select-none ${
+                          isWrongChoice
+                            ? 'opacity-40 grayscale cursor-not-allowed'
+                            : 'cursor-pointer'
+                        }`}
                       >
                         <span
                           className={`w-11 h-11 rounded-2xl ${
@@ -1442,15 +1732,22 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
                         >
                           {optionLabels[i] || i + 1}
                         </span>
-                        <span className="text-lg sm:text-2xl font-black text-slate-800 group-hover:text-purple-700 leading-snug break-words">
+                        <span
+                          className={`text-lg sm:text-2xl font-black leading-snug break-words ${
+                            isWrongChoice
+                              ? 'text-slate-500 line-through'
+                              : 'text-slate-800 group-hover:text-purple-700'
+                          }`}
+                        >
                           {option}
+                          {isWrongChoice ? ' ✕' : ''}
                         </span>
                       </button>
                     );
                   })}
                 </div>
                 <p className="text-center text-slate-500 font-bold text-xs sm:text-sm pt-1">
-                  ✨ 每答對 1 題可獲得 +15 枚精靈島星星幣 ✨
+                  ✨ 答對 +15 枚星星幣；答錯沒關係，有提示可以再試一次 ✨
                 </p>
               </div>
             ) : (
@@ -1466,6 +1763,65 @@ const ClassroomQuizEngine: React.FC<ClassroomQuizEngineProps> = ({
           </>
         )}
       </div>
+
+      {/* 每題即時回饋彈窗：大字短句＋動畫＋音效，雨晨自己按大按鈕前進（掌控感） */}
+      {attemptFeedback && (
+        <div className="fixed inset-0 bg-slate-900/45 backdrop-blur-[2px] z-[90] flex items-center justify-center p-4">
+          {attemptFeedback.kind === 'retryCorrect' && <Confetti />}
+          <div className="feedback-pop relative toy-card-3d rounded-[2.5rem] px-6 py-7 sm:px-10 sm:py-9 max-w-md w-full text-center overflow-hidden">
+            {(attemptFeedback.kind === 'correct' ||
+              attemptFeedback.kind === 'retryCorrect') && (
+              <StarBurst big={attemptFeedback.kind === 'retryCorrect'} />
+            )}
+            <div className="relative">
+              <div className="flex justify-center mb-2">
+                <Mascot
+                  emotion={
+                    attemptFeedback.kind === 'hint' || attemptFeedback.kind === 'revealed'
+                      ? 'thinking'
+                      : 'happy'
+                  }
+                  className="w-24 h-24"
+                />
+              </div>
+              <h3
+                className={`font-black leading-tight ${
+                  attemptFeedback.kind === 'retryCorrect'
+                    ? 'text-4xl sm:text-5xl text-emerald-600'
+                    : attemptFeedback.kind === 'correct'
+                      ? 'text-4xl sm:text-5xl text-pink-600'
+                      : 'text-3xl sm:text-4xl text-purple-700'
+                }`}
+              >
+                {attemptFeedback.title}
+              </h3>
+              <p className="mt-3 text-xl sm:text-2xl font-black text-slate-800 leading-relaxed break-words">
+                {attemptFeedback.message}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  if (attemptFeedback.kind === 'hint') {
+                    stopAllSpeech();
+                    setAttemptFeedback(null);
+                    setMascotEmotion('idle');
+                    questionShownAtRef.current = Date.now();
+                  } else {
+                    advanceToNext();
+                  }
+                }}
+                className="toy-btn-primary mt-6 text-white px-10 py-4 rounded-full text-2xl font-black cursor-pointer select-none"
+              >
+                {attemptFeedback.kind === 'hint'
+                  ? '再想一次 💡'
+                  : currentIndex >= ROUND_TOTAL - 1
+                    ? '看批改結果 🏁'
+                    : '下一題 ▶'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

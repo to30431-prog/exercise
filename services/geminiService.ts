@@ -1,6 +1,7 @@
 import { MathProblem, ExerciseConfig, BatchResult, Subject, Grade2Question, GachaCard, RewardCardItem, SavedArtwork } from "../types";
 import { GRADE2_QUESTIONS } from "../src/data/grade2Questions";
 import { speakText, fetchAiTtsAudioUrl, isAiTtsEnabled } from "../src/services/speechService";
+import { loadAdaptiveState, sortByDifficultyProximity } from "./learningMotivation";
 
 export const ANSWERED_IDS_KEY = 'yuchen_answered_ids';
 export const GACHA_CARDS_KEY = 'yuchen_gacha_cards_v1';
@@ -410,11 +411,15 @@ export const drawLocalProblems = (config: ExerciseConfig): DrawLocalResult => {
   }
 
   const shuffledDueWrong = shuffleArray(dueWrong);
+  // 難度自適應：一般題依每科目前目標難度（答對率目標 70–85%）排序，
+  // 越接近「跳一跳搆得到」的級別越前面；先洗牌再穩定排序保留隨機性。
+  // 到期錯題的優先序與每輪上限完全不變，永遠排在自適應之前。
+  const adaptiveState = loadAdaptiveState();
   const ordered: Grade2Question[] = [
     ...shuffledDueWrong.slice(0, WRONG_REVIEW_MAX_PER_ROUND),
-    ...shuffleArray(unanswered),
+    ...sortByDifficultyProximity(shuffleArray(unanswered), adaptiveState),
     ...shuffledDueWrong.slice(WRONG_REVIEW_MAX_PER_ROUND),
-    ...shuffleArray(answeredNormal),
+    ...sortByDifficultyProximity(shuffleArray(answeredNormal), adaptiveState),
     ...shuffleArray(notDueWrong),
   ];
 
@@ -449,6 +454,7 @@ export const drawLocalProblems = (config: ExerciseConfig): DrawLocalResult => {
     status: idx === 0 ? 'current' : 'pending',
     isAiGenerated: false,
     audioUrl: q.audioUrl,
+    isDueWrongReview: dueWrong.some(d => d.id === q.id),
   }));
 
   return { problems, cycleReset, resetNotice };
