@@ -35,6 +35,13 @@ export interface MathProblem {
   aiFeedback?: string; // 儲存解析或 AI 的評語
   isAiGenerated?: boolean;
   audioUrl?: string;
+  // 學習動機升級（皆選填，舊快取／舊存檔沒有這些欄位也能正常讀）：
+  isDueWrongReview?: boolean; // 到期錯題重出（自適應排序時永遠優先，不被難度排序擠掉）
+  firstChoice?: string; // 第一次作答的選項（計分、錯題本、自適應都看第一次）
+  firstCorrect?: boolean; // 第一次是否答對
+  attemptCount?: number; // 本題已嘗試次數（含第一次）
+  retryCorrect?: boolean; // 答錯後重試想出來了（給堅持稱讚；獎勵每題封頂不重複給）
+  wrongChoices?: string[]; // 已選錯的選項（重試時灰掉，避免重複點）
 }
 
 export type AppScreen = 'Home' | 'Practice' | 'Review' | 'Result';
